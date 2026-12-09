@@ -35,28 +35,52 @@ const PACOTES = {
 const ordem = ['prata','ouro','diamante'];
 const pacoteMin = r => ordem.find(p => PACOTES[p].recursos.includes(r));
 
-/* ---------- Contas (simuladas) ---------- */
+/* ---------- Contas ----------
+   Com config.js preenchido, usa o servidor (Supabase). Sem ele, roda em modo demonstração (tudo no navegador). */
+const CONF = window.PK_CONFIG || {};
+const REAL = !!(CONF.url && CONF.chave && window.supabase);
+const sb = REAL ? supabase.createClient(CONF.url, CONF.chave) : null;
 async function hash(s) {
   try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,'0')).join(''); }
   catch { return 'x' + s.length + s; }
 }
 const contas = () => ls.get('pk_contas', {});
-const usuario = () => { const e = ls.get('pk_sessao', null); return e ? contas()[e] : null; };
+let U = null; /* { email, pacote, id } no modo real */
+const usuario = () => {
+  if (REAL) return U && U.pacote ? U : null;
+  const e = ls.get('pk_sessao', null); return e ? contas()[e] : null;
+};
 const tem = r => { const u = usuario(); return !!u && PACOTES[u.pacote].recursos.includes(r); };
-function sair() { ls.set('pk_sessao', null); location.hash = '#inicio'; }
+async function carregaUsuario() {
+  if (!REAL) return;
+  const { data } = await sb.auth.getSession();
+  const s = data.session;
+  if (!s) { U = null; return; }
+  const { data: lic } = await sb.from('licencas').select('pacote').eq('user_id', s.user.id).maybeSingle();
+  U = { id: s.user.id, email: s.user.email, pacote: lic?.pacote || null };
+}
+async function sair() { if (REAL) { await sb.auth.signOut(); U = null; } else ls.set('pk_sessao', null); location.hash = '#inicio'; rota(); }
+async function chama(fn, corpo) {
+  const { data, error } = await sb.functions.invoke(fn, { body: corpo });
+  if (error) { let d = null; try { d = await error.context.json(); } catch {} return d || { erro: 'Falha de conexão. Tente de novo.' }; }
+  return data;
+}
 
 /* ---------- Roteamento ---------- */
 const params = new URLSearchParams(location.search);
 function rota() {
   if (params.get('sala')) return telaCelular(params.get('sala'));
+  if (params.get('pedido')) return telaAtivar(params.get('pedido'), params.get('t'), params.get('r'));
   const h = location.hash.slice(1) || 'inicio';
   if (h === 'entrar') return telaEntrar();
+  if (h === 'nova-senha') return telaNovaSenha();
   if (h.startsWith('comprar')) return telaComprar(h.split('-')[1] || 'ouro');
-  if (h === 'festa') return usuario() ? telaFesta() : (location.hash = '#entrar');
+  if (h === 'festa') return usuario() ? telaFesta() : (location.hash = REAL && U && !U.pacote ? '#inicio' : '#entrar');
   if (h === 'publico') return telaPublico();
   return telaInicio();
 }
-window.addEventListener('hashchange', () => { if (!params.get('sala')) rota(); });
+window.addEventListener('hashchange', () => { if (!params.get('sala') && !params.get('pedido')) rota(); });
+sb?.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') location.hash = '#nova-senha'; });
 
 /* ---------- Marca ---------- */
 const cfg = () => ls.get('pk_cfg', { nomeFesta: '', cor: '#ff5a5f', logo: '', chave: '', limite: 0 });
@@ -129,8 +153,131 @@ function telaInicio() {
   ligaTopo();
 }
 
-/* ---------- Compra (simulada) ---------- */
+/* ---------- Compra real (Mercado Pago) ---------- */
 function telaComprar(p) {
+  if (!REAL) return telaComprarDemo(p);
+  if (!PACOTES[p]) p = 'ouro';
+  const k = PACOTES[p], u = U, atual = u?.pacote;
+  const dif = atual ? k.preco - PACOTES[atual].preco : k.preco;
+  app.innerHTML = topo() + `<section class="band"><div class="form card">
+    <h2>Pacote ${k.nome}</h2>
+    ${atual && dif <= 0 ? `<p>Você já tem o pacote ${PACOTES[atual].nome}, que inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : `
+    <p class="preco" style="font-family:'Baloo 2';font-size:40px;font-weight:800;margin:0">R$ ${dif}</p>
+    <p class="muted">${atual ? `Upgrade do ${PACOTES[atual].nome}: você paga só a diferença.` : 'Pagamento único. Pix ou cartão pelo Mercado Pago.'}</p>
+    <form id="f">
+      ${u ? `<p>Conta: <b>${esc(u.email)}</b></p>` : `<label for="em">Seu e-mail (vai ser o seu login)</label><input id="em" type="email" required autocomplete="email">`}
+      <p style="margin-top:18px"><button type="submit" id="pagar">Pagar com Pix ou cartão</button></p>
+      <p class="muted small">Você vai para a página segura do Mercado Pago e volta aqui depois de pagar.</p>
+    </form>`}
+  </div></section>`;
+  ligaTopo();
+  $('#f')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const bt = $('#pagar'); bt.disabled = true; bt.textContent = 'Abrindo o pagamento…';
+    const r = await chama('checkout', { pacote: p, email: $('#em')?.value.trim() });
+    if (!r?.url) { aviso(r?.erro || 'Não deu certo. Tente de novo.'); bt.disabled = false; bt.textContent = 'Pagar com Pix ou cartão'; return; }
+    ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
+    location.href = r.url;
+  });
+}
+
+/* Volta do Mercado Pago: espera a confirmação e cria a senha */
+function telaAtivar(pedido, t, r) {
+  if (!REAL) { history.replaceState(null, '', location.pathname); return telaInicio(); }
+  app.innerHTML = topo() + `<section class="band"><div class="form card" id="at"><h2>Confirmando seu pagamento…</h2><p class="muted">Isso leva alguns segundos. Pagou com Pix? Pode deixar esta página aberta.</p></div></section>`;
+  ligaTopo();
+  let tentativas = 0;
+  const limpa = () => history.replaceState(null, '', location.pathname + '#festa');
+  const confere = async () => {
+    const st = await chama('ativar', { pedido, token: t, so_status: true });
+    const el = $('#at'); if (!el) return;
+    if (st?.erro) { el.innerHTML = `<h2>Link inválido</h2><p>${esc(st.erro)}</p><a class="btn" href="${location.pathname}">Voltar</a>`; return; }
+    if (st.status === 'recusado' || r === 'falhou' && st.status === 'pendente' && tentativas > 2) { el.innerHTML = `<h2>Pagamento não aprovado</h2><p>Nada foi cobrado. Você pode tentar de novo com outra forma de pagamento.</p><a class="btn" href="${location.pathname}#comprar-${esc(st.pacote)}">Tentar de novo</a>`; return; }
+    if (st.status === 'pendente') { if (++tentativas < 100) setTimeout(confere, 4000); else el.innerHTML = '<h2>Ainda aguardando o pagamento</h2><p>Assim que ele for confirmado, volte por este mesmo link.</p>'; return; }
+    if (st.tem_conta) {
+      await chama('ativar', { pedido, token: t });
+      el.innerHTML = `<h2>Pacote ${esc(PACOTES[st.pacote]?.nome || '')} liberado!</h2><p>Entre com a sua conta <b>${esc(st.email)}</b>.</p><a class="btn" href="${location.pathname}#entrar">Entrar</a>`;
+      if (U) { await carregaUsuario(); limpa(); rota(); }
+      return;
+    }
+    el.innerHTML = `<h2>Pagamento aprovado! 🎉</h2><p>Agora crie uma senha para a sua conta <b>${esc(st.email)}</b>.</p>
+      <form id="fs"><label for="se">Senha (mínimo 6 caracteres)</label><input id="se" type="password" minlength="6" required autocomplete="new-password">
+      <p style="margin-top:18px"><button>Criar minha conta</button></p></form>`;
+    $('#fs').addEventListener('submit', async e => {
+      e.preventDefault();
+      const senha = $('#se').value, bt = $('#fs button'); bt.disabled = true;
+      const res = await chama('ativar', { pedido, token: t, senha });
+      if (!res?.ok) { aviso(res?.erro || 'Não deu certo.'); bt.disabled = false; return; }
+      await sb.auth.signInWithPassword({ email: st.email, password: senha });
+      await carregaUsuario(); ls.set('pk_ultimo_pedido', null); limpa(); rota();
+    });
+  };
+  confere();
+}
+
+/* ---------- Entrar (real) ---------- */
+function telaEntrar() {
+  if (!REAL) return telaEntrarDemo();
+  const ult = ls.get('pk_ultimo_pedido', null);
+  app.innerHTML = topo() + `<section class="band"><div class="form card">
+    <h2>Entrar</h2>
+    <form id="f">
+      <label for="em">E-mail</label><input id="em" type="email" required autocomplete="email">
+      <label for="se">Senha</label><input id="se" type="password" required autocomplete="current-password">
+      <p style="margin-top:18px"><button type="submit">Entrar</button></p>
+    </form>
+    <p class="small"><button class="fant" id="esqueci" type="button" style="padding:6px 14px;min-height:36px">Esqueci minha senha</button></p>
+    ${ult ? `<p class="small">Acabou de pagar? <a href="${location.pathname}?pedido=${esc(ult.pedido)}&t=${esc(ult.t)}">Criar sua senha aqui</a>.</p>` : ''}
+    <p class="muted small">Ainda não tem conta? <a href="#inicio" data-ir="pacotes">Escolha um pacote</a>.</p>
+  </div></section>`;
+  ligaTopo();
+  $('#f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#se').value });
+    if (error) { aviso('E-mail ou senha incorretos.'); return; }
+    await carregaUsuario();
+    if (!U?.pacote) { aviso('Sua conta ainda não tem um pacote.'); location.hash = '#inicio'; return; }
+    location.hash = '#festa';
+  });
+  $('#esqueci').addEventListener('click', async () => {
+    const em = $('#em').value.trim(); if (!em) { $('#em').focus(); aviso('Escreva seu e-mail primeiro'); return; }
+    await sb.auth.resetPasswordForEmail(em, { redirectTo: location.origin + location.pathname });
+    aviso('Se esse e-mail tiver conta, enviamos um link para criar uma nova senha.');
+  });
+}
+function telaNovaSenha() {
+  if (!REAL) return telaInicio();
+  app.innerHTML = topo() + `<section class="band"><div class="form card"><h2>Nova senha</h2>
+    <form id="f"><label for="se">Nova senha (mínimo 6 caracteres)</label><input id="se" type="password" minlength="6" required autocomplete="new-password">
+    <p style="margin-top:18px"><button>Salvar senha</button></p></form></div></section>`;
+  ligaTopo();
+  $('#f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $('#se').value });
+    if (error) { aviso('O link expirou. Peça outro em "Esqueci minha senha".'); return; }
+    await carregaUsuario(); aviso('Senha salva!'); location.hash = '#festa';
+  });
+}
+
+/* ---------- 1 TV por conta ---------- */
+const aparelho = (() => { let a = ls.get('pk_aparelho', null); if (!a) { a = Math.random().toString(36).slice(2) + Date.now().toString(36); ls.set('pk_aparelho', a); } return a; })();
+let vigia = null;
+async function assumeTela() {
+  if (!REAL || !U) return;
+  await sb.from('telas_ativas').upsert({ user_id: U.id, aparelho, visto_em: new Date().toISOString() });
+  clearInterval(vigia);
+  vigia = setInterval(async () => {
+    if (location.hash !== '#festa') return clearInterval(vigia);
+    const { data } = await sb.from('telas_ativas').select('aparelho').eq('user_id', U.id).maybeSingle();
+    if (data && data.aparelho !== aparelho) {
+      clearInterval(vigia); player?.pauseVideo?.();
+      modal(`<h2>Sua conta foi aberta em outra tela</h2><p>Cada licença funciona em uma TV por vez. A festa continua lá.</p><div class="linha"><button id="aqui">Usar nesta tela</button><button class="sec" data-fecha>Fechar</button></div>`, m => $('#aqui', m).addEventListener('click', () => { fechaModal(); assumeTela(); player?.playVideo?.(); }));
+    }
+  }, 30000);
+}
+
+/* ---------- Modo demonstração (sem servidor) ---------- */
+function telaComprarDemo(p) {
   if (!PACOTES[p]) p = 'ouro';
   const k = PACOTES[p], u = usuario();
   app.innerHTML = topo() + `<section class="band"><div class="form card">
@@ -172,7 +319,7 @@ function telaComprar(p) {
 }
 
 /* ---------- Entrar ---------- */
-function telaEntrar() {
+function telaEntrarDemo() {
   app.innerHTML = topo() + `<section class="band"><div class="form card">
     <h2>Entrar</h2>
     <form id="f">
@@ -208,6 +355,7 @@ function idDoLink(s) {
   return m ? m[1] : null;
 }
 async function buscarYT(q) {
+  if (REAL) return chama('buscar', { q });
   const chave = cfg().chave;
   if (!chave) return { semChave: true };
   const u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=' + encodeURIComponent(q + ' karaoke') + '&key=' + encodeURIComponent(chave);
@@ -323,7 +471,7 @@ function telaFesta() {
   $('#fim').addEventListener('click', () => F.tocando && terminou());
   $('#cheia').addEventListener('click', () => { const t = $('.tela'); (t.requestFullscreen || t.webkitRequestFullscreen)?.call(t)?.catch?.(() => {}); });
   $('#abrePub')?.addEventListener('click', () => { const w = window.open(location.pathname + '#publico', 'publico'); if (!w) aviso('Libere janelas pop-up para abrir a 2ª tela.'); setTimeout(transmite, 1500); });
-  desenhaConvite(); desenhaFila(); desenhaAba(); abreSala();
+  desenhaConvite(); desenhaFila(); desenhaAba(); abreSala(); assumeTela();
   carregaYT().then(() => {
     player = new YT.Player('player', { width: '100%', height: '100%', playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
       events: { onStateChange: e => { if (e.data === YT.PlayerState.ENDED) terminou(); },
@@ -557,5 +705,5 @@ function telaCelular(sala) {
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-rota();
+carregaUsuario().finally(rota);
 }
