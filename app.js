@@ -85,6 +85,13 @@ async function chama(fn, corpo) {
 
 /* ---------- Roteamento ---------- */
 const qs = () => new URLSearchParams(location.search);
+/* Pixel da Meta (anúncios). Só liga quando config.js tem o número do Pixel; nunca no celular do convidado. */
+function ligaPixel() {
+  const id = CONF.pixel; if (!id || window.fbq || qs().get('sala')) return;
+  !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');
+  fbq('init', String(id)); fbq('track', 'PageView');
+}
+const pixel = (ev, dados) => { try { window.fbq?.('track', ev, dados); } catch {} };
 function rota() {
   if (qs().get('sala')) return telaCelular(qs().get('sala'));
   if (qs().get('pedido')) return telaAtivar(qs().get('pedido'), qs().get('t'), qs().get('r'));
@@ -211,7 +218,7 @@ function telaInicio() {
     <a class="btn" href="#inicio" data-ir="pacotes">Escolher meu pacote</a>
   </div></section>
   <footer class="rodape">${REAL
-    ? `Palco Karaokê · Contato: ${esc(CONTATO)} · <a href="https://www.instagram.com/palcokaraokebr/" target="_blank" rel="noopener">Instagram @palcokaraokebr</a> · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.`
+    ? `Palco Karaokê · Contato: ${esc(CONTATO)} · <a href="https://www.instagram.com/palcokaraokebr/" target="_blank" rel="noopener">Instagram @palcokaraokebr</a> · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.${CONF.pixel ? " Este site usa o Pixel da Meta para medir os anúncios." : ""}`
     : 'Modo demonstração: pagamentos e contas são simulados e ficam só neste navegador.'}</footer>`;
   ligaTopo();
 }
@@ -234,6 +241,7 @@ function telaAssinar(k) {
   $('#f')?.addEventListener('submit', async e => {
     e.preventDefault();
     const bt = $('#pagar'); bt.disabled = true; bt.textContent = 'Abrindo a assinatura…';
+    pixel('InitiateCheckout', { value: k.preco, currency: 'BRL', content_name: k.nome });
     const r = await chama('checkout', { pacote: 'auditorio', email: $('#em')?.value.trim() });
     if (r?.pedido) ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
     if (!r?.url) { aviso(r?.erro || 'Não deu certo. Tente de novo.'); bt.disabled = false; bt.textContent = 'Assinar com cartão'; return; }
@@ -264,6 +272,7 @@ function telaComprar(p) {
     e.preventDefault();
     const metodo = e.submitter?.dataset.m || 'pix', bt = e.submitter || $('#pagar'), txt = bt.textContent;
     document.querySelectorAll('#f button').forEach(b => b.disabled = true); bt.textContent = 'Abrindo o pagamento…';
+    pixel('InitiateCheckout', { value: dif, currency: 'BRL', content_name: k.nome });
     const r = await chama('checkout', { pacote: p, email: $('#em')?.value.trim(), metodo });
     const volta = () => { document.querySelectorAll('#f button').forEach(b => b.disabled = false); bt.textContent = txt; };
     if (r?.pedido) ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
@@ -304,6 +313,8 @@ function telaAtivar(pedido, t, r) {
     if (st?.erro) { el.innerHTML = `<h2>Link inválido</h2><p>${esc(st.erro)}</p><a class="btn" href="${location.pathname}">Voltar</a>`; return; }
     if (st.status === 'recusado' || r === 'falhou' && st.status === 'pendente' && tentativas > 2) { el.innerHTML = `<h2>Pagamento não aprovado</h2><p>Nada foi cobrado. Você pode tentar de novo com outra forma de pagamento.</p><a class="btn" href="${location.pathname}#comprar-${esc(st.pacote)}">Tentar de novo</a>`; return; }
     if (st.status === 'pendente') { if (++tentativas < 100) setTimeout(confere, 4000); else el.innerHTML = '<h2>Ainda aguardando o pagamento</h2><p>Assim que ele for confirmado, volte por este mesmo link.</p>'; return; }
+    const chaveCompra = 'pk_px_' + pedido;
+    if (!ls.get(chaveCompra, false)) { ls.set(chaveCompra, true); pixel('Purchase', { value: PACOTES[st.pacote]?.preco || 0, currency: 'BRL', content_name: PACOTES[st.pacote]?.nome || st.pacote }); }
     if (st.tem_conta) {
       await chama('ativar', { pedido, token: t });
       el.innerHTML = `<h2>Pacote ${esc(PACOTES[st.pacote]?.nome || '')} liberado!</h2><p>Entre com a sua conta <b>${esc(st.email)}</b>.</p><a class="btn" href="${location.pathname}#entrar">Entrar</a>`;
@@ -1140,5 +1151,6 @@ function telaCelular(sala) {
 }
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+ligaPixel();
 carregaUsuario().finally(rota);
 }
