@@ -1,5 +1,5 @@
 // Cria o pedido e a página de pagamento do Mercado Pago (Pix e cartão).
-import { admin, cors, json, PRECOS, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
+import { admin, cors, json, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
       headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}`, "Content-Type": "application/json", "X-Idempotency-Key": pedido.id },
       body: JSON.stringify({
         transaction_amount: valor,
-        description: `Palco Karaokê - Pacote ${pacote[0].toUpperCase() + pacote.slice(1)}`,
+        description: `Palco Karaokê - Pacote ${NOMES[pacote]}`,
         payment_method_id: "pix",
         payer: { email },
         external_reference: pedido.id,
@@ -60,7 +60,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}`, "Content-Type": "application/json", "X-Idempotency-Key": pedido.id },
     body: JSON.stringify({
-      items: [{ id: pacote, title: `Palco Karaokê - Pacote ${pacote[0].toUpperCase() + pacote.slice(1)}`, quantity: 1, unit_price: valor, currency_id: "BRL" }],
+      items: [{ id: pacote, title: `Palco Karaokê - Pacote ${NOMES[pacote]}`, quantity: 1, unit_price: valor, currency_id: "BRL" }],
       payer: { email },
       external_reference: pedido.id,
       notification_url: fnUrl,

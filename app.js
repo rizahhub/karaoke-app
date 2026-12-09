@@ -28,9 +28,9 @@ const RECURSOS = {
   resumo: 'Resumo da festa'
 };
 const PACOTES = {
-  prata:    { nome: 'Prata',    preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
-  ouro:     { nome: 'Ouro',     preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
-  diamante: { nome: 'Diamante', preco: 77, recursos: Object.keys(RECURSOS) }
+  prata:    { nome: 'Microfone Desodorante', preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
+  ouro:     { nome: 'Microfone de Fio', preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
+  diamante: { nome: 'Microfone sem Fio', preco: 77, recursos: Object.keys(RECURSOS) }
 };
 const ordem = ['prata','ouro','diamante'];
 const pacoteMin = r => ordem.find(p => PACOTES[p].recursos.includes(r));
@@ -115,7 +115,7 @@ const FAQ = [
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
   ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
   ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
-  ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Ela é uma brincadeira e não mede a afinação.'],
+  ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Com um microfone ligado no computador, a nota mede a voz de quem canta: se cantou a música toda, se ficou afinado e se teve energia. Sem microfone, a nota é só para animar a festa.'],
   ['Posso trocar de pacote depois?', 'Pode. Entre na sua conta e escolha um pacote maior: você paga só a diferença.'],
   ['Como recebo o acesso?', 'Assim que o pagamento é aprovado (no Pix leva segundos), você cria a sua senha na mesma hora e já pode usar.'],
   ['E se eu não gostar?', 'Você tem 7 dias de garantia. Mande um e-mail para ' + CONTATO + ' e devolvemos o valor.']
@@ -393,7 +393,7 @@ function telaEntrarDemo() {
       <p style="margin-top:18px"><button type="submit">Entrar</button></p>
     </form>
     <p class="muted small">Ainda não tem conta? <a href="#inicio" data-ir="pacotes">Escolha um pacote</a>.</p>
-    <p class="simulado">Para testar rápido: <button class="sec" id="demo" type="button" style="padding:6px 14px;min-height:36px">Entrar como teste (Diamante)</button></p>
+    <p class="simulado">Para testar rápido: <button class="sec" id="demo" type="button" style="padding:6px 14px;min-height:36px">Entrar como teste (Microfone sem Fio)</button></p>
   </div></section>`;
   ligaTopo();
   $('#f').addEventListener('submit', async e => {
@@ -566,7 +566,7 @@ function telaFesta() {
         <div class="overlay" id="ov"></div>
       </div>
       <div class="agora"><div class="titulo" id="agora">Nada tocando</div>
-        <div class="linha"><button class="sec" id="pular">Pular</button><button id="fim">Terminar e dar nota</button><button class="sec" id="cheia" title="Tela cheia">Tela cheia</button></div></div>
+        <div class="linha"><button class="sec" id="pular">Pular</button><button id="fim">Terminar e dar nota</button><button class="sec" id="cheia" title="Tela cheia">Tela cheia</button>${tem('nota') && cfg().mic && !Mic.an ? '<button class="sec" id="ligaMic">Ligar microfone</button>' : ''}</div></div>
       <div class="card" style="margin-top:16px">
         <div class="abas" role="toolbar">${[['buscar','Buscar música'],['ranking','Ranking'],['torneio','Torneio'],['resumo','Resumo'],['ajustes','Ajustes']].map(([k,n]) => `<button data-aba="${k}" aria-pressed="${k===abaAtual}">${n}</button>`).join('')}</div>
         <div id="aba" style="margin-top:14px"></div>
@@ -583,6 +583,7 @@ function telaFesta() {
   document.querySelectorAll('[data-aba]').forEach(b => b.addEventListener('click', () => { abaAtual = b.dataset.aba; document.querySelectorAll('[data-aba]').forEach(x => x.setAttribute('aria-pressed', x === b)); desenhaAba(); }));
   $('#pular').addEventListener('click', () => proxima());
   $('#fim').addEventListener('click', () => F.tocando && terminou());
+  $('#ligaMic')?.addEventListener('click', async e => { try { await ligaMic(); e.target.remove(); aviso('Microfone ligado! A nota agora mede a voz.'); } catch { aviso('Não consegui ligar o microfone. Confira a permissão do navegador.'); } });
   $('#cheia').addEventListener('click', () => { const t = $('.tela'); (t.requestFullscreen || t.webkitRequestFullscreen)?.call(t)?.catch?.(() => {}); });
   $('#abrePub')?.addEventListener('click', () => { const w = window.open(location.pathname + '#publico', 'publico'); if (!w) aviso('Libere janelas pop-up para abrir a 2ª tela.'); setTimeout(transmite, 1500); });
   desenhaConvite(); desenhaFila(); desenhaAba(); abreSala(); assumeTela();
@@ -613,12 +614,60 @@ function desenhaFila() {
   ul.querySelectorAll('[data-tira]').forEach(b => b.addEventListener('click', () => { F.fila.splice(+b.dataset.tira, 1); salva(); desenhaFila(); }));
   const ag = $('#agora'); if (ag) ag.textContent = F.tocando ? `♪ ${F.tocando.cantor}: ${F.tocando.titulo}` : 'Nada tocando';
 }
+/* ---------- Nota pelo microfone ----------
+   Ouve o microfone enquanto a música toca e mede: quanto tempo a pessoa cantou (presença),
+   se a voz ficou perto das notas musicais (afinação) e se manteve a energia (volume constante). */
+const Mic = { ctx: null, an: null, buf: null, timer: null, piso: 0.01, amostras: [] };
+async function ligaMic() {
+  if (Mic.an) return true;
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    Mic.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = Mic.ctx.createMediaStreamSource(st);
+    Mic.an = Mic.ctx.createAnalyser(); Mic.an.fftSize = 2048; src.connect(Mic.an);
+    Mic.buf = new Float32Array(Mic.an.fftSize);
+    // mede o barulho do ambiente por 1,5 s para saber o que é silêncio
+    const r = []; for (let i = 0; i < 15; i++) { await new Promise(t => setTimeout(t, 100)); r.push(rmsMic()); }
+    Mic.piso = Math.max(0.008, r.sort((a, b) => a - b)[Math.floor(r.length / 2)] * 1.8);
+    return true;
+  } catch { return false; }
+}
+function rmsMic() { Mic.an.getFloatTimeDomainData(Mic.buf); let t = 0; for (const x of Mic.buf) t += x * x; return Math.sqrt(t / Mic.buf.length); }
+function tomMic() {
+  // autocorrelação simples: acha a frequência fundamental da voz (70–1000 Hz)
+  const b = Mic.buf, n = b.length, sr = Mic.ctx.sampleRate;
+  const min = Math.floor(sr / 1000), max = Math.floor(sr / 70);
+  let melhor = -1, melhorC = 0, e0 = 0; for (let i = 0; i < n; i++) e0 += b[i] * b[i];
+  for (let lag = min; lag <= max; lag++) { let c = 0; for (let i = 0; i < n - lag; i++) c += b[i] * b[i + lag]; c /= e0 || 1; if (c > melhorC) { melhorC = c; melhor = lag; } }
+  return melhorC > 0.5 ? sr / melhor : 0;
+}
+function comecaOuvir() {
+  if (!Mic.an || !cfg().mic) return;
+  Mic.amostras = []; clearInterval(Mic.timer);
+  Mic.ctx.resume?.();
+  Mic.timer = setInterval(() => { const v = rmsMic(); Mic.amostras.push({ v, f: v > Mic.piso ? tomMic() : 0 }); }, 120);
+}
+function notaDoMic() {
+  clearInterval(Mic.timer);
+  const a = Mic.amostras; Mic.amostras = [];
+  if (!Mic.an || !cfg().mic || a.length < 50) return null;
+  const voz = a.filter(x => x.v > Mic.piso && x.f > 0);
+  const presenca = voz.length / a.length;
+  const afinacao = voz.length ? voz.filter(x => { const semi = 12 * Math.log2(x.f / 440); return Math.abs(semi - Math.round(semi)) < 0.3; }).length / voz.length : 0;
+  const vols = voz.map(x => x.v), media = vols.reduce((t, v) => t + v, 0) / (vols.length || 1);
+  const desvio = Math.sqrt(vols.reduce((t, v) => t + (v - media) ** 2, 0) / (vols.length || 1));
+  const energia = media ? Math.max(0, 1 - desvio / media) : 0;
+  const bruto = Math.min(1, presenca / 0.6) * 0.5 + afinacao * 0.3 + energia * 0.2;
+  return Math.max(40, Math.min(100, Math.round(45 + bruto * 55)));
+}
+
 function toca(m) {
   F.tocando = m; salva(); desenhaFila();
   $('#vazio').style.display = 'none';
   const ov = $('#ov');
   if (tem('foto') && m.foto) { ov.innerHTML = `<div><img class="cantor-foto" src="${esc(m.foto)}" alt=""><h2>${esc(m.cantor)}</h2><p>${esc(m.titulo)}</p></div>`; ov.classList.add('on'); setTimeout(() => ov.classList.remove('on'), 4000); }
   player?.loadVideoById?.(m.id);
+  comecaOuvir();
 }
 function proxima() {
   const m = F.fila.shift();
@@ -628,8 +677,8 @@ function proxima() {
 function terminou() {
   const m = F.tocando; if (!m) return;
   if (!tem('nota')) { F.historico.push({ ...m, nota: null, foto: '', quando: Date.now() }); return proxima(); }
-  /* Nota de animação: no protótipo é sorteada (não mede a voz). */
-  const nota = Math.round(70 + Math.random() * 30 - Math.random() * 10);
+  /* Com o microfone ligado, a nota vem da voz; sem ele, é uma nota de animação. */
+  const nota = notaDoMic() ?? Math.round(70 + Math.random() * 30 - Math.random() * 10);
   F.historico.push({ id: m.id, titulo: m.titulo, cantor: m.cantor, nota, torneio: F.torneio, quando: Date.now() });
   F.tocando = null; salva();
   player?.stopVideo?.();
@@ -703,6 +752,8 @@ function desenhaAba() {
       ${tem('marca') ? `<label for="nf">Nome da festa ou da sua marca</label><input id="nf" value="${esc(c.nomeFesta)}" placeholder="Ex.: Karaokê da Ana">
       <label for="cr">Cor principal</label><input id="cr" type="color" value="${esc(c.cor)}" style="max-width:120px;padding:4px">
       <label for="lg">Logo (imagem)</label><input id="lg" type="file" accept="image/*">` : bloqueio('marca')}
+      ${tem('nota') ? `<label><input type="checkbox" id="usaMic" ${c.mic ? 'checked' : ''} style="width:auto;min-height:0;margin-right:8px">Nota pelo microfone (mede a voz de quem canta)</label>
+      <p class="muted small">Use um microfone ligado neste computador. Na primeira vez o navegador pede permissão. Sem microfone, a nota continua sendo uma brincadeira.</p>` : ''}
       ${tem('limite') ? `<label for="lm">Máximo de músicas por pessoa na fila (0 = sem limite)</label><input id="lm" type="number" min="0" max="20" value="${+c.limite || 0}" style="max-width:120px">` : '<div style="height:10px"></div>' + bloqueio('limite')}
       <p style="margin-top:16px"><button>Salvar ajustes</button></p></form>`;
     $('#fa').addEventListener('submit', async e => {
@@ -710,6 +761,11 @@ function desenhaAba() {
       const n = { ...c, chave: $('#ch').value.trim() };
       if (tem('marca')) { n.nomeFesta = $('#nf').value.trim(); n.cor = $('#cr').value; const f = $('#lg').files[0]; if (f) n.logo = await reduz(f, 200); }
       if (tem('limite')) n.limite = Math.max(0, Math.min(20, +$('#lm').value || 0));
+      if (tem('nota')) {
+        n.mic = $('#usaMic').checked;
+        if (n.mic && !(await ligaMic())) { n.mic = false; aviso('Não consegui usar o microfone. Confira a permissão do navegador.'); }
+        else if (n.mic) aviso('Microfone ligado! A nota agora mede a voz.');
+      }
       ls.set('pk_cfg', n); aviso('Ajustes salvos'); telaFesta(); transmite();
     });
   }

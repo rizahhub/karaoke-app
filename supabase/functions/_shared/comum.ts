@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 
 export const PRECOS: Record<string, number> = { prata: 37, ouro: 57, diamante: 77 };
+export const NOMES: Record<string, string> = { prata: "Microfone Desodorante", ouro: "Microfone de Fio", diamante: "Microfone sem Fio" };
 export const ORDEM = ["prata", "ouro", "diamante"];
 export const SITE = Deno.env.get("SITE_URL") ?? "https://rizahhub.github.io/karaoke-app/";
 
