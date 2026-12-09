@@ -529,6 +529,32 @@ function idDoLink(s) {
   const m = String(s).match(/(?:youtu\.be\/|v=|embed\/|shorts\/|live\/)([\w-]{11})/) || String(s).trim().match(/^([\w-]{11})$/);
   return m ? m[1] : null;
 }
+/* Sugestões enquanto digita: lista embaixo do campo; escolher uma já busca. */
+const sugerirYT = q => REAL ? chama('sugerir', { q }).then(r => r?.itens || []).catch(() => []) : Promise.resolve([]);
+function ligaSugestoes(input, fonte, aoEscolher) {
+  const w = document.createElement('div'); w.className = 'sugwrap'; w.style.flex = input.style.flex || '1 1 auto';
+  input.style.flex = ''; input.parentNode.insertBefore(w, input); w.appendChild(input);
+  input.setAttribute('autocomplete', 'off');
+  const ul = document.createElement('ul'); ul.className = 'sug'; ul.hidden = true; ul.setAttribute('role', 'listbox'); w.appendChild(ul);
+  let t = null, itens = [], sel = -1, ultima = '';
+  const fecha = () => { ul.hidden = true; sel = -1; };
+  const pinta = () => { ul.innerHTML = itens.map((x, i) => `<li role="option" data-i="${i}" ${i === sel ? 'aria-selected="true"' : ''}>${esc(x)}</li>`).join(''); ul.hidden = !itens.length; };
+  const escolhe = i => { input.value = itens[i]; fecha(); aoEscolher(itens[i]); };
+  ul.addEventListener('mousedown', e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); escolhe(+li.dataset.i); } });
+  input.addEventListener('input', () => {
+    clearTimeout(t); const q = input.value.trim();
+    if (q.length < 2 || idDoLink(q)) { itens = []; return fecha(); }
+    t = setTimeout(async () => { ultima = q; const r = await fonte(q); if (ultima !== q || input.value.trim() !== q) return; itens = r.slice(0, 8); sel = -1; pinta(); }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if (ul.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : itens.length - 1)) % itens.length; pinta(); }
+    else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); escolhe(sel); }
+    else if (e.key === 'Escape') fecha();
+  });
+  input.addEventListener('blur', () => setTimeout(fecha, 150));
+  input.form?.addEventListener('submit', () => { clearTimeout(t); ultima = ''; fecha(); });
+}
 async function buscarYT(q) {
   if (REAL) return chama('buscar', { q });
   const chave = cfg().chave;
@@ -608,6 +634,7 @@ function abreSala(tentativa = 0) {
       }
       if (d.t === 'cantando' && c.dueto && F.tocando && d.uid === F.tocando.uid) c.cantando = d.uid;
       if (d.t === 'notaVoz' && DuetoEspera) DuetoEspera(c, Math.max(40, Math.min(100, Math.round(+d.nota) || 0)));
+      if (d.t === 'sugere') { const q = String(d.q || '').slice(0, 80); c.send({ t: 'sugestoes', q: d.q, itens: await sugerirYT(q) }); }
       if (d.t === 'busca') c.send({ t: 'resultados', q: d.q, ...(await buscarYT(String(d.q).slice(0, 100))) });
       if (d.t === 'pedido') {
         const id = idDoLink(d.id); if (!id) return c.send({ t: 'erro', msg: 'Link inválido.' });
@@ -823,6 +850,7 @@ function desenhaAba() {
   if (abaAtual === 'buscar') {
     el.innerHTML = `<form id="fb" class="linha"><input id="q" placeholder="Nome da música ou cantor, ou cole um link do YouTube" style="flex:1 1 260px"><input id="cantor" placeholder="Quem vai cantar" style="flex:0 1 200px">${setoresFirma().length ? `<select id="setorTv" style="flex:0 1 160px" aria-label="Setor">${setoresFirma().map(x => `<option>${esc(x)}</option>`).join('')}</select>` : ''}<button>Buscar</button></form>
       ${temaAtual() === 'aniversario' ? '<p style="margin-top:12px"><button class="sec" id="parabens" type="button">Cantar parabéns agora</button></p>' : ''}<div id="res"></div>`;
+    ligaSugestoes($('#q'), sugerirYT, () => $('#fb').requestSubmit());
     $('#parabens')?.addEventListener('click', async e => {
       e.target.disabled = true;
       const r = await buscarYT('parabéns pra você');
@@ -1075,6 +1103,8 @@ function telaCelular(sala) {
     $('#res').innerHTML = '<p class="muted">Buscando…</p>';
     conn.send({ t: 'busca', q });
   });
+  const esperando = {};
+  ligaSugestoes($('#q'), q => new Promise(res => { if (!conn?.open) return res([]); esperando[q] = res; conn.send({ t: 'sugere', q }); setTimeout(() => { if (esperando[q]) { delete esperando[q]; res([]); } }, 3000); }), () => $('#fb').requestSubmit());
   const Duo = modoDueto(() => conn, () => { const n = $('#nome').value.trim(); if (!n) { $('#nome').focus(); aviso('Escreva seu nome primeiro'); } else guarda(); return n; });
   if (typeof Peer === 'undefined') return st('Não foi possível conectar. Verifique a internet.');
   const p = new Peer();
@@ -1092,6 +1122,7 @@ function telaCelular(sala) {
       }
       if (d.t === 'estado') Duo.estado(d);
       if (d.t === 'fim') Duo.fim(d);
+      if (d.t === 'sugestoes' && esperando[d.q]) { esperando[d.q](Array.isArray(d.itens) ? d.itens.map(String) : []); delete esperando[d.q]; }
       if (d.t === 'duetoNegado') Duo.negado();
       if (d.t === 'ok') aviso(`Pedido feito! Você é o ${d.posicao}º da fila.`);
       if (d.t === 'erro') aviso(d.msg);
