@@ -201,7 +201,7 @@ function telaInicio() {
     <a class="btn" href="#inicio" data-ir="pacotes">Escolher meu pacote</a>
   </div></section>
   <footer class="rodape">${REAL
-    ? `Palco Karaokê · Contato: ${esc(CONTATO)} · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.`
+    ? `Palco Karaokê · Contato: ${esc(CONTATO)} · <a href="https://www.instagram.com/palcokaraokebr/" target="_blank" rel="noopener">Instagram @palcokaraokebr</a> · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.`
     : 'Modo demonstração: pagamentos e contas são simulados e ficam só neste navegador.'}</footer>`;
   ligaTopo();
 }
