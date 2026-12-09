@@ -54,3 +54,6 @@ create or replace function public.usuario_por_email(p_email text) returns uuid
   as $$ select id from auth.users where lower(email) = lower(p_email) limit 1 $$;
 revoke all on function public.usuario_por_email(text) from public, anon, authenticated;
 grant execute on function public.usuario_por_email(text) to service_role;
+
+create index pedidos_user_idx on public.pedidos (user_id);
+grant select, insert, update, delete on public.pedidos, public.licencas, public.telas_ativas, public.busca_cache to service_role;
