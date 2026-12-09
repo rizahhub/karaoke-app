@@ -8,8 +8,8 @@ Deno.serve(async (req) => {
   const user = await usuarioDo(req);
   if (!user) return json({ erro: "Entre na sua conta para buscar." }, 401);
   const db = admin();
-  const { data: lic } = await db.from("licencas").select("pacote").eq("user_id", user.id).maybeSingle();
-  if (!lic) return json({ erro: "Sua conta não tem um pacote ativo." }, 403);
+  const { data: lic } = await db.from("licencas").select("pacote, mensal_ate").eq("user_id", user.id).maybeSingle();
+  if (!lic || (!lic.pacote && !(lic.mensal_ate && new Date(lic.mensal_ate) > new Date()))) return json({ erro: "Sua conta não tem um pacote ativo." }, 403);
   let c: { q?: string };
   try { c = await req.json(); } catch { return json({ erro: "Dados inválidos" }, 400); }
   const q = String(c.q ?? "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 100);

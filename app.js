@@ -26,15 +26,17 @@ const RECURSOS = {
   torneio: 'Modo torneio com pódio',
   maisCantadas: 'Ranking das mais cantadas',
   resumo: 'Resumo da festa',
-  dueto: 'Modo dueto (nota pelo celular de cada cantor)'
+  dueto: 'Modo dueto (nota pelo celular de cada cantor)',
+  duetoLivre: 'Dueto liberado para todos os clientes, sem conta'
 };
 const PACOTES = {
   prata:    { nome: 'Microfone Desodorante', preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
   ouro:     { nome: 'Microfone de Fio', preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
-  diamante: { nome: 'Microfone sem Fio', preco: 77, recursos: Object.keys(RECURSOS) }
+  diamante: { nome: 'Microfone sem Fio', preco: 77, recursos: Object.keys(RECURSOS).filter(r => r !== 'duetoLivre') },
+  auditorio: { nome: 'Microfone de Auditório', preco: 79, mensal: true, recursos: Object.keys(RECURSOS) }
 };
 const ordem = ['prata','ouro','diamante'];
-const pacoteMin = r => ordem.find(p => PACOTES[p].recursos.includes(r));
+const pacoteMin = r => [...ordem, 'auditorio'].find(p => PACOTES[p].recursos.includes(r));
 
 /* ---------- Contas ----------
    Com config.js preenchido, usa o servidor (Supabase). Sem ele, roda em modo demonstração (tudo no navegador). */
@@ -57,9 +59,13 @@ async function carregaUsuario() {
   const { data } = await sb.auth.getSession();
   const s = data.session;
   if (!s) { U = null; return; }
-  const { data: lic } = await sb.from('licencas').select('pacote').eq('user_id', s.user.id).maybeSingle();
+  const { data: lic } = await sb.from('licencas').select('pacote, mensal_ate, mp_assinatura').eq('user_id', s.user.id).maybeSingle();
   const { data: adm } = await sb.from('admins').select('user_id').eq('user_id', s.user.id).maybeSingle();
-  U = { id: s.user.id, email: s.user.email, pacote: lic?.pacote || null, admin: !!adm };
+  let ate = lic?.mensal_ate ? new Date(lic.mensal_ate).getTime() : 0;
+  /* Assinatura perto de vencer: pergunta ao Mercado Pago se a mensalidade foi paga. */
+  if (lic?.mp_assinatura && ate < Date.now() + 2 * 864e5) { const r = await chama('assinatura', {}); if (r?.mensal_ate) ate = new Date(r.mensal_ate).getTime(); }
+  const mensal = ate > Date.now();
+  U = { id: s.user.id, email: s.user.email, pacote: mensal ? 'auditorio' : (lic?.pacote || null), base: lic?.pacote || null, mensalAte: mensal ? ate : null, admin: !!adm };
 }
 async function sair() { if (REAL) { await sb.auth.signOut(); U = null; } else ls.set('pk_sessao', null); location.hash = '#inicio'; rota(); }
 async function chama(fn, corpo) {
@@ -116,7 +122,8 @@ const FAQ = [
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
   ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
   ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
-  ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio.'],
+  ['Como funciona o plano mensal?', 'O Microfone de Auditório é para bares, restaurantes e DJs: R$ 79 por mês no cartão, com tudo do Microfone sem Fio e o dueto liberado para todos os clientes da casa. A cobrança se repete sozinha e você cancela quando quiser pela sua conta do Mercado Pago ou pelo e-mail ' + CONTATO + '.'],
+  ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio. No plano mensal para bares, o dueto é liberado para todos os clientes.'],
   ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Com um microfone ligado no computador, a nota mede a voz de quem canta: se cantou a música toda, se ficou afinado e se teve energia. Sem microfone, a nota é só para animar a festa.'],
   ['Posso trocar de pacote depois?', 'Pode. Entre na sua conta e escolha um pacote maior: você paga só a diferença.'],
   ['Como recebo o acesso?', 'Assim que o pagamento é aprovado (no Pix leva segundos), você cria a sua senha na mesma hora e já pode usar.'],
@@ -156,7 +163,7 @@ function telaInicio() {
   </div></section>
   <section class="band" id="pacotes"><div class="wrap">
     <h2>Pacotes</h2>
-    <p class="muted">Pagamento único. As músicas vêm do YouTube; o programa não vende músicas.</p>
+    <p class="muted">Festas em casa: pagamento único. Bares e DJs: plano mensal. As músicas vêm do YouTube; o programa não vende músicas.</p>
     <div class="pacotes">${ordem.map((p, i) => {
       const k = PACOTES[p], ant = i ? PACOTES[ordem[i-1]].recursos : [];
       return `<div class="pacote ${p === 'ouro' ? 'destaque' : ''}">
@@ -165,6 +172,12 @@ function telaInicio() {
         <ul>${i ? `<li>Tudo do ${PACOTES[ordem[i-1]].nome}</li>` : ''}${k.recursos.filter(r => !ant.includes(r)).map(r => `<li class="${i ? 'novo' : ''}">${RECURSOS[r]}</li>`).join('')}</ul>
         <a class="btn ${p === 'ouro' ? '' : 'sec'}" href="#comprar-${p}">Comprar ${k.nome}</a></div>`;
     }).join('')}</div>
+    <div class="pacote mensal" style="margin-top:18px">
+      <div><span class="tag cor" style="align-self:flex-start">Para bares, restaurantes e DJs</span>
+        <h3 style="margin-top:8px">${PACOTES.auditorio.nome}</h3><div class="preco">R$ ${PACOTES.auditorio.preco}<small> por mês</small></div></div>
+      <ul><li>Tudo do ${PACOTES.diamante.nome}</li><li class="novo">${RECURSOS.duetoLivre}</li><li class="novo">Nome e logo da sua casa na tela</li><li class="novo">Cobrança mensal no cartão, cancele quando quiser</li></ul>
+      <a class="btn" href="#comprar-auditorio">Assinar ${PACOTES.auditorio.nome}</a>
+    </div>
   </div></section>
   <section class="band" style="background:var(--bg2)"><div class="wrap garantia">
     <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="var(--sol)"/><circle cx="60" cy="60" r="44" fill="none" stroke="#1a1300" stroke-width="3" stroke-dasharray="4 6"/><text x="60" y="58" text-anchor="middle" font-family="Baloo 2" font-weight="800" font-size="34" fill="#1a1300">7</text><text x="60" y="80" text-anchor="middle" font-family="Nunito Sans" font-weight="800" font-size="13" fill="#1a1300">DIAS</text></svg>
@@ -193,15 +206,41 @@ function telaInicio() {
   ligaTopo();
 }
 
+/* ---------- Assinatura mensal (bares e DJs) ---------- */
+function telaAssinar(k) {
+  const u = U;
+  app.innerHTML = topo() + `<section class="band"><div class="form card">
+    <h2>${k.nome}</h2>
+    ${u?.mensalAte ? `<p>Sua assinatura está ativa até ${new Date(u.mensalAte).toLocaleDateString('pt-BR')} e renova sozinha.</p><a class="btn" href="#festa">Abrir festa</a>` : `
+    <p class="preco" style="font-family:'Baloo 2';font-size:40px;font-weight:800;margin:0">R$ ${k.preco} <small style="font-size:18px">por mês</small></p>
+    <p class="muted">Assinatura no cartão de crédito pelo Mercado Pago. A cobrança se repete todo mês e você cancela quando quiser.</p>
+    <form id="f">
+      ${u ? `<p>Conta: <b>${esc(u.email)}</b></p>` : `<label for="em">Seu e-mail (vai ser o seu login)</label><input id="em" type="email" required autocomplete="email">`}
+      <p style="margin-top:18px"><button type="submit" id="pagar">Assinar com cartão</button></p>
+      <p class="muted small">Você vai para a página segura do Mercado Pago e volta aqui depois de assinar. Use no Mercado Pago o mesmo e-mail daqui.</p>
+    </form>`}
+  </div></section>`;
+  ligaTopo();
+  $('#f')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const bt = $('#pagar'); bt.disabled = true; bt.textContent = 'Abrindo a assinatura…';
+    const r = await chama('checkout', { pacote: 'auditorio', email: $('#em')?.value.trim() });
+    if (r?.pedido) ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
+    if (!r?.url) { aviso(r?.erro || 'Não deu certo. Tente de novo.'); bt.disabled = false; bt.textContent = 'Assinar com cartão'; return; }
+    location.href = r.url;
+  });
+}
+
 /* ---------- Compra real (Mercado Pago) ---------- */
 function telaComprar(p) {
   if (!REAL) return telaComprarDemo(p);
   if (!PACOTES[p]) p = 'ouro';
-  const k = PACOTES[p], u = U, atual = u?.pacote;
+  const k = PACOTES[p], u = U, atual = k.mensal ? null : u?.base;
   const dif = atual ? k.preco - PACOTES[atual].preco : k.preco;
+  if (k.mensal) return telaAssinar(k);
   app.innerHTML = topo() + `<section class="band"><div class="form card">
     <h2>Pacote ${k.nome}</h2>
-    ${atual && dif <= 0 ? `<p>Você já tem o pacote ${PACOTES[atual].nome}, que inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : `
+    ${u?.pacote === 'auditorio' && !atual ? `<p>Sua assinatura do ${PACOTES.auditorio.nome} já inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : atual && dif <= 0 ? `<p>Você já tem o pacote ${PACOTES[atual].nome}, que inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : `
     <p class="preco" style="font-family:'Baloo 2';font-size:40px;font-weight:800;margin:0">R$ ${dif}</p>
     <p class="muted">${atual ? `Upgrade do ${PACOTES[atual].nome}: você paga só a diferença.` : 'Pagamento único. Pix ou cartão pelo Mercado Pago.'}</p>
     <form id="f">
@@ -425,7 +464,7 @@ async function telaPainel() {
   const V = r.vendas, boas = V.filter(v => v.status !== 'devolvido');
   const hoje = new Date(), mes = v => { const d = new Date(v.pago_em || v.criado_em); return d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear(); };
   const soma = a => a.reduce((t, v) => t + Number(v.valor), 0), nv = n => n + (n === 1 ? ' venda' : ' vendas');
-  const porPac = ordem.map(p => ({ p, n: boas.filter(v => v.pacote === p).length }));
+  const porPac = [...ordem, 'auditorio'].map(p => ({ p, n: boas.filter(v => v.pacote === p).length }));
   const maxN = Math.max(1, ...porPac.map(x => x.n));
   el.innerHTML = `
     <div class="kpis">
@@ -442,10 +481,20 @@ async function telaPainel() {
       ${V.map((v, i) => { const dias = Math.floor((Date.now() - new Date(v.pago_em || v.criado_em)) / 864e5); return `<tr>
         <td data-l="Data">${dataBR(v.pago_em || v.criado_em)}</td><td data-l="Cliente">${esc(v.email)}</td><td data-l="Pacote">${esc(PACOTES[v.pacote]?.nome || v.pacote)}</td><td class="num" data-l="Valor">${brl(v.valor)}</td>
         <td data-l="Situação">${v.status === 'devolvido' ? '<span class="tag">Devolvida</span>' : `<span class="tag cor">Paga</span> <span class="small muted">${dias < 7 ? `garantia: ${7 - dias} dia(s)` : 'garantia encerrada'}</span>`}</td>
-        <td data-l="">${v.status === 'devolvido' ? '' : `<button class="fant" data-dev="${i}" style="padding:6px 12px;min-height:36px;font-size:13px">Devolver</button>`}</td></tr>`; }).join('')}
+        <td data-l="">${v.status === 'devolvido' ? '' : `<button class="fant" data-dev="${i}" style="padding:6px 12px;min-height:36px;font-size:13px">${v.pacote === 'auditorio' ? 'Cancelar assinatura' : 'Devolver'}</button>`}</td></tr>`; }).join('')}
     </tbody></table>` : '<p class="muted">Nenhuma venda ainda. Quando alguém comprar, aparece aqui.</p>'}`;
   el.querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', () => {
     const v = V[+b.dataset.dev];
+    if (v.pacote === 'auditorio') return modal(`<h3>Cancelar a assinatura?</h3><p>Cliente: <b>${esc(v.email)}</b></p>
+      <p>As próximas cobranças param e o acesso mensal sai da conta na hora. Para devolver o dinheiro de um mês já pago, faça pelo site do Mercado Pago. <b>Isso não pode ser desfeito.</b></p>
+      <div class="linha"><button id="simdev">Sim, cancelar</button><button class="sec" data-fecha>Voltar</button></div>`, m => {
+      $('#simdev', m).addEventListener('click', async e => {
+        e.target.disabled = true; e.target.textContent = 'Cancelando…';
+        const res = await chama('painel', { acao: 'devolver', pedido: v.id });
+        fechaModal();
+        if (res?.ok) { aviso('Assinatura cancelada.'); telaPainel(); } else aviso(res?.erro || 'Não deu certo.');
+      });
+    });
     modal(`<h3>Devolver ${brl(v.valor)}?</h3><p>Cliente: <b>${esc(v.email)}</b> · Pacote ${esc(PACOTES[v.pacote]?.nome || '')}</p>
       <p>O dinheiro volta para o cliente pelo Mercado Pago e o pacote dessa compra é retirado da conta dele. <b>Isso não pode ser desfeito.</b></p>
       <div class="linha"><button id="simdev">Sim, devolver</button><button class="sec" data-fecha>Cancelar</button></div>`, m => {
@@ -539,7 +588,7 @@ function abreSala(tentativa = 0) {
   peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
   peer.on('connection', c => {
     conexoes.push(c);
-    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto') }));
+    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto'), duetoLivre: tem('duetoLivre') }));
     c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
     c.on('data', async d => {
       if (!d || typeof d !== 'object') return;
@@ -840,16 +889,17 @@ function telaPublico() {
 /* ---------- Modo dueto (celular de cada cantor) ---------- */
 const TEXTO_DUETO = 'No modo dueto, cada cantor usa o próprio celular para ganhar a sua nota. Deixe o celular perto de você enquanto canta: ele só escuta a sua voz para o sistema dar a nota. O som não sai no celular, continua saindo na TV e no microfone da festa. Cada cantor precisa ter a própria conta com o Microfone sem Fio ou o Microfone de Auditório.';
 function modoDueto(conexao, meuNome) {
-  let ligado = false, festaTem = false, uidAtual = null, cantando = null, trava = null;
+  let ligado = false, festaTem = false, livre = false, uidAtual = null, cantando = null, trava = null;
   const box = () => $('#duo');
   const envia = d => { const c = conexao(); if (c?.open) c.send(d); };
-  const pode = () => !REAL || (U?.pacote && PACOTES[U.pacote]?.recursos.includes('dueto'));
+  const pode = () => !REAL || livre || (U?.pacote && PACOTES[U.pacote]?.recursos.includes('dueto'));
   function desenha() {
     const el = box(); if (!el || !festaTem) return;
     el.hidden = false;
     const tit = `<h3 style="margin-top:0">Modo dueto</h3>`;
-    if (REAL && !U) {
-      el.innerHTML = tit + `<p class="small">${TEXTO_DUETO}</p>
+    const texto = livre ? TEXTO_DUETO.replace(/ Cada cantor precisa.*$/, ' Aqui o dueto é liberado para todos.') : TEXTO_DUETO;
+    if (REAL && !U && !livre) {
+      el.innerHTML = tit + `<p class="small">${texto}</p>
         <form id="duoLogin"><label for="duoEmail">E-mail da sua conta</label><input id="duoEmail" type="email" autocomplete="email" required>
         <label for="duoSenha">Senha</label><input id="duoSenha" type="password" autocomplete="current-password" required>
         <button style="margin-top:10px">Entrar para cantar em dueto</button></form>`;
@@ -867,7 +917,7 @@ function modoDueto(conexao, meuNome) {
       return;
     }
     if (!ligado) {
-      el.innerHTML = tit + `<p class="small">${TEXTO_DUETO}</p><button id="duoMic">Ligar o microfone do celular</button>`;
+      el.innerHTML = tit + `<p class="small">${texto}</p><button id="duoMic">Ligar o microfone do celular</button>`;
       $('#duoMic').addEventListener('click', async () => {
         const nome = meuNome(); if (!nome) return;
         if (!(await ligaMic())) return aviso('Não consegui usar o microfone. Libere a permissão no navegador.');
@@ -891,7 +941,7 @@ function modoDueto(conexao, meuNome) {
   }
   return {
     estado(d) {
-      if (d.dueto !== undefined) festaTem = !!d.dueto;
+      if (d.dueto !== undefined) { festaTem = !!d.dueto; livre = !!d.duetoLivre; }
       const uid = d.est?.tocando?.uid || null;
       if (uid !== uidAtual) { if (cantando && cantando !== uid) { notaDoMic(true); cantando = null; } uidAtual = uid; }
       desenha();

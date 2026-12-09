@@ -1,5 +1,5 @@
 // Recebe o aviso do Mercado Pago, confere o pagamento e libera o pacote.
-import { admin, concedeLicenca } from "../_shared/comum.ts";
+import { admin, concedeLicenca, conferirAssinatura } from "../_shared/comum.ts";
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 async function assinaturaOk(req: Request, dataId: string) {
@@ -26,8 +26,15 @@ Deno.serve(async (req) => {
   try { corpo = await req.json(); } catch { /* alguns avisos vêm só na URL */ }
   const tipo = corpo.type ?? url.searchParams.get("type") ?? url.searchParams.get("topic");
   const dataId = String(corpo?.data?.id ?? url.searchParams.get("data.id") ?? url.searchParams.get("id") ?? "");
-  if (tipo !== "payment" || !dataId) return new Response("ignorado", { status: 200 });
+  if (!dataId || !["payment", "subscription_preapproval", "subscription_authorized_payment"].includes(tipo)) return new Response("ignorado", { status: 200 });
   if (!(await assinaturaOk(req, dataId))) return new Response("assinatura inválida", { status: 401 });
+  if (tipo === "subscription_preapproval") { await conferirAssinatura(admin(), dataId); return new Response("ok"); }
+  if (tipo === "subscription_authorized_payment") {
+    const r = await fetch(`https://api.mercadopago.com/authorized_payments/${encodeURIComponent(dataId)}`, { headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}` } });
+    const ap = r.ok ? await r.json() : null;
+    if (ap?.preapproval_id) await conferirAssinatura(admin(), String(ap.preapproval_id));
+    return new Response("ok");
+  }
 
   // Nunca confiamos no aviso: buscamos o pagamento direto no Mercado Pago.
   const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(dataId)}`, {

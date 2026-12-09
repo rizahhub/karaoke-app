@@ -1,5 +1,5 @@
 // Cria o pedido e a página de pagamento do Mercado Pago (Pix e cartão).
-import { admin, cors, json, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
+import { admin, cors, json, MENSAL, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -7,16 +7,17 @@ Deno.serve(async (req) => {
   let corpo: { email?: string; pacote?: string; metodo?: string };
   try { corpo = await req.json(); } catch { return json({ erro: "Dados inválidos" }, 400); }
   const pacote = String(corpo.pacote ?? "");
-  if (!PRECOS[pacote]) return json({ erro: "Pacote inválido" }, 400);
+  if (!PRECOS[pacote] && pacote !== "auditorio") return json({ erro: "Pacote inválido" }, 400);
 
   const db = admin();
   const user = await usuarioDo(req);
+  if (pacote === "auditorio") return assinar(db, user, String(corpo.email ?? ""));
   let email = String(corpo.email ?? "").trim().toLowerCase();
   let valor = PRECOS[pacote];
   if (user) {
     email = user.email!.toLowerCase();
     const { data: lic } = await db.from("licencas").select("pacote").eq("user_id", user.id).maybeSingle();
-    if (lic) {
+    if (lic?.pacote) {
       if (ORDEM.indexOf(lic.pacote) >= ORDEM.indexOf(pacote)) return json({ erro: "Você já tem esse pacote ou um melhor." }, 400);
       valor = PRECOS[pacote] - PRECOS[lic.pacote]; // upgrade paga só a diferença
     }
@@ -73,3 +74,38 @@ Deno.serve(async (req) => {
   if (!mp.ok || !pref.init_point) { console.error("MP", mp.status, pref); return json({ erro: "Pagamento indisponível no momento" }, 502); }
   return json({ url: pref.init_point, pedido: pedido.id, token });
 });
+
+/* Microfone de Auditório: assinatura mensal no cartão (Mercado Pago Assinaturas). */
+async function assinar(db: ReturnType<typeof admin>, user: { id: string; email?: string } | null, emailInformado: string) {
+  const email = (user?.email ?? emailInformado).trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) return json({ erro: "E-mail inválido" }, 400);
+  if (user) {
+    const { data: lic } = await db.from("licencas").select("mensal_ate").eq("user_id", user.id).maybeSingle();
+    if (lic?.mensal_ate && new Date(lic.mensal_ate) > new Date()) return json({ erro: "Você já tem a assinatura ativa." }, 400);
+  }
+  const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  const { data: pedido, error } = await db.from("pedidos")
+    .insert({ email, pacote: "auditorio", valor: MENSAL, user_id: user?.id ?? null, token_ativacao: token })
+    .select("id").single();
+  if (error) return json({ erro: "Não foi possível criar o pedido" }, 500);
+  const r = await fetch("https://api.mercadopago.com/preapproval", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}`, "Content-Type": "application/json", "X-Idempotency-Key": pedido.id },
+    body: JSON.stringify({
+      reason: `Palco Karaokê - ${NOMES.auditorio}`,
+      external_reference: pedido.id,
+      payer_email: email,
+      auto_recurring: { frequency: 1, frequency_type: "months", transaction_amount: MENSAL, currency_id: "BRL" },
+      back_url: `${SITE}?pedido=${pedido.id}&t=${token}&r=ok`,
+      status: "pending",
+    }),
+  });
+  const a = await r.json();
+  if (!r.ok || !a.init_point) {
+    console.error("MP preapproval", r.status, JSON.stringify(a));
+    await db.from("pedidos").delete().eq("id", pedido.id);
+    return json({ erro: "A assinatura está indisponível agora. Tente de novo em instantes.", detalhe: a?.message ?? null }, 502);
+  }
+  await db.from("pedidos").update({ mp_assinatura: String(a.id) }).eq("id", pedido.id);
+  return json({ url: a.init_point, pedido: pedido.id, token });
+}
