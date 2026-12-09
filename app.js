@@ -67,10 +67,10 @@ async function chama(fn, corpo) {
 }
 
 /* ---------- Roteamento ---------- */
-const params = new URLSearchParams(location.search);
+const qs = () => new URLSearchParams(location.search);
 function rota() {
-  if (params.get('sala')) return telaCelular(params.get('sala'));
-  if (params.get('pedido')) return telaAtivar(params.get('pedido'), params.get('t'), params.get('r'));
+  if (qs().get('sala')) return telaCelular(qs().get('sala'));
+  if (qs().get('pedido')) return telaAtivar(qs().get('pedido'), qs().get('t'), qs().get('r'));
   const h = location.hash.slice(1) || 'inicio';
   if (h === 'entrar') return telaEntrar();
   if (h === 'nova-senha') return telaNovaSenha();
@@ -79,7 +79,7 @@ function rota() {
   if (h === 'publico') return telaPublico();
   return telaInicio();
 }
-window.addEventListener('hashchange', () => { if (!params.get('sala') && !params.get('pedido')) rota(); });
+window.addEventListener('hashchange', () => { if (!qs().get('sala') && !qs().get('pedido')) rota(); });
 sb?.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') location.hash = '#nova-senha'; });
 
 /* ---------- Marca ---------- */
