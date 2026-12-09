@@ -1,5 +1,5 @@
 // Cache simples: tenta a rede primeiro, usa a cópia guardada se estiver offline.
-const C = 'palco-v13', ARQ = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest', 'lib/peerjs.min.js', 'lib/qrcode.js', 'lib/supabase.js', 'config.js'];
+const C = 'palco-v14', ARQ = ['./', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest', 'lib/peerjs.min.js', 'lib/qrcode.js', 'lib/supabase.js', 'config.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(ARQ))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', e => {

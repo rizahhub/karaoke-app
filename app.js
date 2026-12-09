@@ -27,8 +27,17 @@ const RECURSOS = {
   maisCantadas: 'Ranking das mais cantadas',
   resumo: 'Resumo da festa',
   dueto: 'Modo dueto (nota pelo celular de cada cantor)',
-  duetoLivre: 'Dueto liberado para todos os clientes, sem conta'
+  duetoLivre: 'Dueto liberado para todos os clientes, sem conta',
+  temas: 'Temas: festa da firma, aniversário e casamento'
 };
+const TEMAS = {
+  padrao: { nome: 'Festa normal' },
+  firma: { nome: 'Festa da firma', campo: 'Nome da empresa', exemplo: 'Ex.: Padaria Pão Quente', titulo: n => `Confraternização ${n || 'da firma'}`, frases: ['Promoção garantida!', 'Merece um aumento!', 'O RH aprovou a coragem!'] },
+  aniversario: { nome: 'Aniversário', campo: 'Nome do aniversariante', exemplo: 'Ex.: Joana', titulo: n => `Parabéns, ${n || 'aniversariante'}!`, frases: ['Melhor presente da festa!', 'O aniversariante amou!', 'Valeu pela homenagem!'] },
+  casamento: { nome: 'Casamento', campo: 'Nome dos noivos', exemplo: 'Ex.: Ana e Pedro', titulo: n => `Casamento de ${n || 'os noivos'}`, frases: ['Os noivos se emocionaram!', 'Digno da valsa!', 'Valeu pela coragem!'] }
+};
+const temaAtual = () => { const c = cfg(); return tem('temas') && TEMAS[c.tema] && c.tema !== 'padrao' ? c.tema : null; };
+const setoresFirma = () => temaAtual() === 'firma' ? String(cfg().setores || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 20) : [];
 const PACOTES = {
   prata:    { nome: 'Microfone Desodorante', preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
   ouro:     { nome: 'Microfone de Fio', preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
@@ -122,6 +131,7 @@ const FAQ = [
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
   ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
   ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
+  ['Tem tema para festa da firma, aniversário ou casamento?', 'Tem, no Microfone sem Fio e no Microfone de Auditório. Na festa da firma, cada convidado escolhe o setor no celular e aparece o ranking por setor. No aniversário tem o botão de cantar parabéns, e no casamento a tela homenageia os noivos.'],
   ['Como funciona o plano mensal?', 'O Microfone de Auditório é para bares, restaurantes e DJs: R$ 79 por mês no cartão, com tudo do Microfone sem Fio e o dueto liberado para os clientes da casa, sem conta: 10 celulares por mês incluídos e mais 10 por R$ 5 quando precisar. A cobrança se repete sozinha e você cancela quando quiser pela sua conta do Mercado Pago ou pelo e-mail ' + CONTATO + '.'],
   ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio. No plano mensal para bares, o dueto é liberado para os clientes da casa (10 celulares por mês, mais 10 por R$ 5).'],
   ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Com um microfone ligado no computador, a nota mede a voz de quem canta: se cantou a música toda, se ficou afinado e se teve energia. Sem microfone, a nota é só para animar a festa.'],
@@ -554,7 +564,7 @@ function resumoEstado() {
 function transmite() {
   const est = resumoEstado();
   canal?.postMessage({ t: 'estado', est, F, cfg: cfg(), sala: salaId(), foto: tem('foto') });
-  conexoes.forEach(c => { try { c.open && c.send({ t: 'estado', est }); } catch {} });
+  const setores = setoresFirma(); conexoes.forEach(c => { try { c.open && c.send({ t: 'estado', est, setores }); } catch {} });
 }
 function salaId() {
   let s = ls.get('pk_sala', null);
@@ -569,7 +579,7 @@ function adicionaPedido(p) {
     const n = F.fila.filter(m => m.cantor.toLowerCase() === p.cantor.toLowerCase()).length;
     if (n >= c.limite) return { erro: `Limite de ${c.limite} música(s) por pessoa na fila.` };
   }
-  F.fila.push({ id: p.id, titulo: String(p.titulo).slice(0, 140), cantor: String(p.cantor || 'Convidado').slice(0, 40), foto: tem('foto') && typeof p.foto === 'string' && p.foto.startsWith('data:image/') ? p.foto : '', uid: Math.random().toString(36).slice(2) });
+  F.fila.push({ id: p.id, titulo: String(p.titulo).slice(0, 140), cantor: String(p.cantor || 'Convidado').slice(0, 40), setor: setoresFirma().includes(p.setor) ? p.setor : '', foto: tem('foto') && typeof p.foto === 'string' && p.foto.startsWith('data:image/') ? p.foto : '', uid: Math.random().toString(36).slice(2) });
   salva(); desenhaFila();
   if (!F.tocando) proxima();
   return { posicao: F.fila.length };
@@ -588,13 +598,13 @@ function abreSala(tentativa = 0) {
   peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
   peer.on('connection', c => {
     conexoes.push(c);
-    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto'), duetoLivre: tem('duetoLivre') }));
+    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto'), duetoLivre: tem('duetoLivre'), setores: setoresFirma() }));
     c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
     c.on('data', async d => {
       if (!d || typeof d !== 'object') return;
       if (d.t === 'dueto' && tem('dueto')) {
         if (!(await aceitaAparelho(d.aparelho))) { c.send({ t: 'duetoNegado' }); aviso(`Limite do dueto deste mês atingido (${Cota.limite} celulares). Compre mais 10 em Ajustes.`); return; }
-        const novo = !c.dueto; c.dueto = String(d.nome || 'Convidado').slice(0, 40); if (novo) aviso(`${c.dueto} entrou no modo dueto`);
+        const novo = !c.dueto; c.dueto = String(d.nome || 'Convidado').slice(0, 40); c.setor = setoresFirma().includes(d.setor) ? d.setor : ''; if (novo) aviso(`${c.dueto} entrou no modo dueto`);
       }
       if (d.t === 'cantando' && c.dueto && F.tocando && d.uid === F.tocando.uid) c.cantando = d.uid;
       if (d.t === 'notaVoz' && DuetoEspera) DuetoEspera(c, Math.max(40, Math.min(100, Math.round(+d.nota) || 0)));
@@ -618,7 +628,7 @@ function telaFesta() {
   app.innerHTML = topo() + `<main class="festa">
     <section>
       <div class="tela">
-        <div class="vazio" id="vazio"><div><h2>A fila está vazia</h2><p class="muted">Busque uma música ou peça pelo celular.</p></div></div>
+        <div class="vazio" id="vazio"><div>${temaAtual() ? `<p class="faixa-tema">${esc(TEMAS[temaAtual()].nome)}</p><h2>${esc(TEMAS[temaAtual()].titulo(cfg().homenageado))}</h2>` : '<h2>A fila está vazia</h2>'}<p class="muted">Busque uma música ou peça pelo celular.</p></div></div>
         <div id="player"></div>
         <div class="overlay" id="ov"></div>
       </div>
@@ -770,11 +780,11 @@ function notasDueto(m) {
     const notas = [];
     const fim = () => { clearTimeout(t); DuetoEspera = null; res(notas); };
     const t = setTimeout(fim, 3000);
-    DuetoEspera = (c, nota) => { if (!cs.includes(c) || notas.some(n => n.c === c)) return; notas.push({ c, cantor: c.dueto, nota }); if (notas.length === cs.length) fim(); };
+    DuetoEspera = (c, nota) => { if (!cs.includes(c) || notas.some(n => n.c === c)) return; notas.push({ c, cantor: c.dueto, setor: c.setor || '', nota }); if (notas.length === cs.length) fim(); };
     cs.forEach(c => { try { c.send({ t: 'fim', uid: m.uid }); } catch {} });
   });
 }
-const frase = n => n >= 95 ? 'Arrasou!' : n >= 85 ? 'Mandou muito bem!' : 'Valeu pela coragem!';
+const frase = n => { const f = TEMAS[temaAtual()]?.frases || ['Arrasou!', 'Mandou muito bem!', 'Valeu pela coragem!']; return n >= 95 ? f[0] : n >= 85 ? f[1] : f[2]; };
 let terminando = false;
 async function terminou() {
   const m = F.tocando; if (!m || terminando) return;
@@ -784,10 +794,10 @@ async function terminou() {
   const duo = await notasDueto(m);
   conexoes.forEach(c => { if (c.cantando === m.uid) c.cantando = null; });
   /* Dueto: uma nota por celular. Senão, com o microfone ligado a nota vem da voz; sem ele, é uma nota de animação. */
-  const notas = duo.length ? duo.map(d => ({ cantor: d.cantor, nota: d.nota }))
+  const notas = duo.length ? duo.map(d => ({ cantor: d.cantor, setor: d.setor, nota: d.nota }))
     : [{ cantor: m.cantor, nota: notaDoMic() ?? Math.round(70 + Math.random() * 30 - Math.random() * 10) }];
   if (duo.length) notaDoMic();
-  notas.forEach(n => F.historico.push({ id: m.id, titulo: m.titulo, cantor: n.cantor, nota: n.nota, torneio: F.torneio, quando: Date.now() }));
+  notas.forEach(n => F.historico.push({ id: m.id, titulo: m.titulo, cantor: n.cantor, setor: duo.length ? n.setor || '' : m.setor || '', nota: n.nota, torneio: F.torneio, quando: Date.now() }));
   F.tocando = null; salva();
   const ov = $('#ov');
   ov.innerHTML = notas.length > 1
@@ -803,21 +813,35 @@ function ranking(lista) {
   lista.filter(h => h.nota != null).forEach(h => { const k = h.cantor; por[k] = por[k] || { cantor: k, total: 0, n: 0, melhor: 0 }; por[k].total += h.nota; por[k].n++; por[k].melhor = Math.max(por[k].melhor, h.nota); });
   return Object.values(por).map(r => ({ ...r, media: Math.round(r.total / r.n) })).sort((a, b) => b.media - a.media || b.melhor - a.melhor);
 }
+function rankSetores(lista) {
+  const por = {};
+  lista.filter(h => h.nota != null && h.setor).forEach(h => { por[h.setor] = por[h.setor] || { setor: h.setor, total: 0, n: 0 }; por[h.setor].total += h.nota; por[h.setor].n++; });
+  return Object.values(por).map(r => ({ ...r, media: Math.round(r.total / r.n) })).sort((a, b) => b.media - a.media);
+}
 function desenhaAba() {
   const el = $('#aba'); if (!el) return;
   if (abaAtual === 'buscar') {
-    el.innerHTML = `<form id="fb" class="linha"><input id="q" placeholder="Nome da música ou cantor, ou cole um link do YouTube" style="flex:1 1 260px"><input id="cantor" placeholder="Quem vai cantar" style="flex:0 1 200px"><button>Buscar</button></form><div id="res"></div>`;
+    el.innerHTML = `<form id="fb" class="linha"><input id="q" placeholder="Nome da música ou cantor, ou cole um link do YouTube" style="flex:1 1 260px"><input id="cantor" placeholder="Quem vai cantar" style="flex:0 1 200px">${setoresFirma().length ? `<select id="setorTv" style="flex:0 1 160px" aria-label="Setor">${setoresFirma().map(x => `<option>${esc(x)}</option>`).join('')}</select>` : ''}<button>Buscar</button></form>
+      ${temaAtual() === 'aniversario' ? '<p style="margin-top:12px"><button class="sec" id="parabens" type="button">Cantar parabéns agora</button></p>' : ''}<div id="res"></div>`;
+    $('#parabens')?.addEventListener('click', async e => {
+      e.target.disabled = true;
+      const r = await buscarYT('parabéns pra você');
+      e.target.disabled = false;
+      const v = r?.itens?.[0]; if (!v) return aviso('Não achei o parabéns agora. Busque "parabéns pra você" e ponha na fila.');
+      F.fila.unshift({ id: v.id, titulo: v.titulo, cantor: 'Todo mundo', setor: '', foto: '', uid: Math.random().toString(36).slice(2) });
+      salva(); desenhaFila(); if (!F.tocando) proxima(); aviso('Parabéns é a próxima!');
+    });
     $('#fb').addEventListener('submit', async e => {
       e.preventDefault();
       const q = $('#q').value.trim(), cantor = $('#cantor').value.trim() || 'Convidado', res = $('#res'); if (!q) return;
       const id = idDoLink(q);
-      if (id && q.length > 11) { adicionaPedido({ id, cantor, titulo: await tituloDe(id) }); aviso('Adicionada à fila'); $('#q').value = ''; return; }
+      if (id && q.length > 11) { adicionaPedido({ id, cantor, setor: $('#setorTv')?.value, titulo: await tituloDe(id) }); aviso('Adicionada à fila'); $('#q').value = ''; return; }
       res.innerHTML = '<p class="muted">Buscando…</p>';
       const r = await buscarYT(q);
       if (r.semChave) { res.innerHTML = `<p class="muted" style="margin-top:12px">A busca automática precisa da chave do YouTube (aba Ajustes). Enquanto isso: <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' karaoke')}" target="_blank" rel="noopener">abra a busca no YouTube</a>, copie o link do vídeo e cole aqui.</p>`; return; }
       if (r.erro) { res.innerHTML = `<p class="muted">${esc(r.erro)}</p>`; return; }
       res.innerHTML = `<div class="resultados">${r.itens.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}<br><span class="muted small">${esc(v.canal)}</span></div><button data-i="${i}">Pôr na fila</button></div>`).join('')}</div>`;
-      res.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = r.itens[+b.dataset.i]; adicionaPedido({ id: v.id, titulo: v.titulo, cantor }); aviso('Adicionada à fila'); b.disabled = true; b.textContent = 'Na fila'; }));
+      res.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = r.itens[+b.dataset.i]; adicionaPedido({ id: v.id, titulo: v.titulo, cantor, setor: $('#setorTv')?.value }); aviso('Adicionada à fila'); b.disabled = true; b.textContent = 'Na fila'; }));
     });
   } else if (abaAtual === 'ranking') {
     if (!tem('ranking')) { el.innerHTML = bloqueio('ranking') + (tem('maisCantadas') ? '' : '<div style="height:10px"></div>' + bloqueio('maisCantadas')); return; }
@@ -825,6 +849,7 @@ function desenhaAba() {
     const cont = {}; F.historico.forEach(h => { cont[h.id] = cont[h.id] || { titulo: h.titulo, n: 0 }; cont[h.id].n++; });
     const mais = Object.values(cont).sort((a, b) => b.n - a.n).slice(0, 10);
     el.innerHTML = `<h3>Melhores notas da noite</h3>${rk.length ? `<ol class="rank">${rk.map(r => `<li><span>${esc(r.cantor)} <span class="muted small">(${r.n}x)</span></span><span>${r.media}</span></li>`).join('')}</ol>` : '<p class="muted">Ninguém cantou ainda.</p>'}
+      ${setoresFirma().length ? (() => { const ps = rankSetores(F.historico); return `<h3 style="margin-top:18px">Ranking por setor</h3>${ps.length ? `<ol class="rank">${ps.map(r => `<li><span>${esc(r.setor)} <span class="muted small">(${r.n} ${r.n === 1 ? "música" : "músicas"})</span></span><span>${r.media}</span></li>`).join('')}</ol>` : '<p class="muted">Nenhum setor cantou ainda.</p>'}`; })() : ''}
       <h3 style="margin-top:18px">Mais cantadas</h3>${tem('maisCantadas') ? (mais.length ? `<ol class="rank">${mais.map(m => `<li><span>${esc(m.titulo)}</span><span>${m.n}x</span></li>`).join('')}</ol>` : '<p class="muted">Nada ainda.</p>') : bloqueio('maisCantadas')}`;
   } else if (abaAtual === 'torneio') {
     if (!tem('torneio')) { el.innerHTML = bloqueio('torneio'); return; }
@@ -848,7 +873,8 @@ function desenhaAba() {
       <li><span>Músicas cantadas</span><span>${h.length}</span></li><li><span>Cantores</span><span>${cantores}</span></li>
       <li><span>Tempo de festa</span><span>${Math.floor(min/60)}h ${min%60}min</span></li>
       <li><span>Maior nota</span><span>${top ? esc(top.cantor) + ' · ' + top.nota : '—'}</span></li>
-      <li><span>Destaque da noite</span><span>${rk[0] ? esc(rk[0].cantor) : '—'}</span></li></div>
+      <li><span>Destaque da noite</span><span>${rk[0] ? esc(rk[0].cantor) : '—'}</span></li>
+      ${setoresFirma().length ? `<li><span>Setor campeão</span><span>${rankSetores(h)[0] ? esc(rankSetores(h)[0].setor) : '—'}</span></li>` : ''}</div>
       <div class="linha" style="margin-top:14px"><button class="sec" id="copiaRes">Copiar resumo</button><button class="fant" id="nova">Começar nova festa</button></div>`;
     $('#copiaRes').addEventListener('click', () => navigator.clipboard?.writeText(`Resumo da festa: ${h.length} músicas, ${cantores} cantores. Destaque: ${rk[0]?.cantor || '—'}. Maior nota: ${top ? top.cantor + ' (' + top.nota + ')' : '—'}.`).then(() => aviso('Resumo copiado')));
     $('#nova').addEventListener('click', () => modal(`<h3>Começar nova festa?</h3><p>A fila, as notas e o resumo atuais serão apagados.</p><div class="linha"><button id="sim">Sim, começar</button><button class="sec" data-fecha>Cancelar</button></div>`, m => $('#sim', m).addEventListener('click', () => { F = festaVazia(); salva(); fechaModal(); telaFesta(); })));
@@ -861,11 +887,17 @@ function desenhaAba() {
       ${tem('marca') ? `<label for="nf">Nome da festa ou da sua marca</label><input id="nf" value="${esc(c.nomeFesta)}" placeholder="Ex.: Karaokê da Ana">
       <label for="cr">Cor principal</label><input id="cr" type="color" value="${esc(c.cor)}" style="max-width:120px;padding:4px">
       <label for="lg">Logo (imagem)</label><input id="lg" type="file" accept="image/*">` : bloqueio('marca')}
+      ${tem('temas') ? `<label for="tema">Tema da festa</label><select id="tema">${Object.entries(TEMAS).map(([k, t]) => `<option value="${k}" ${(c.tema || 'padrao') === k ? 'selected' : ''}>${t.nome}</option>`).join('')}</select>
+      <div id="temaExtra"></div>` : '<div style="height:10px"></div>' + bloqueio('temas')}
       ${tem('nota') ? `<label><input type="checkbox" id="usaMic" ${c.mic ? 'checked' : ''} style="width:auto;min-height:0;margin-right:8px">Nota pelo microfone (mede a voz de quem canta)</label>
       <p class="muted small">Use um microfone ligado neste computador. Na primeira vez o navegador pede permissão. Sem microfone, a nota continua sendo uma brincadeira.</p>` : ''}
       ${tem('duetoLivre') ? `<div class="card" style="background:var(--bg);margin-top:16px"><b>Dueto deste mês</b><p id="cotaTxt" class="small">Carregando…</p><button type="button" class="sec" id="maisDuo">Liberar mais 10 celulares (R$ 5)</button><p class="muted small">Cada celular que liga o dueto conta uma vez por mês.</p></div>` : ''}
       ${tem('limite') ? `<label for="lm">Máximo de músicas por pessoa na fila (0 = sem limite)</label><input id="lm" type="number" min="0" max="20" value="${+c.limite || 0}" style="max-width:120px">` : '<div style="height:10px"></div>' + bloqueio('limite')}
       <p style="margin-top:16px"><button>Salvar ajustes</button></p></form>`;
+    if (tem('temas')) {
+      const extra = () => { const t = TEMAS[$('#tema').value], box = $('#temaExtra'); box.innerHTML = t.campo ? `<label for="hom">${t.campo}</label><input id="hom" value="${esc(c.homenageado || '')}" placeholder="${t.exemplo}">` + ($('#tema').value === 'firma' ? `<label for="set">Setores ou equipes (separados por vírgula)</label><input id="set" value="${esc(c.setores || '')}" placeholder="Ex.: Vendas, Financeiro, Cozinha"><p class="muted small">Cada convidado escolhe o setor no celular, e aparece o ranking por setor.</p>` : '') : ''; };
+      $('#tema').addEventListener('change', extra); extra();
+    }
     if (tem('duetoLivre')) {
       carregaCota().then(q => { const t = $('#cotaTxt'); if (t) t.textContent = `${q.aparelhos.size} de ${q.limite} celulares usados em ${q.mes.split('-').reverse().join('/')}.`; });
       $('#maisDuo').addEventListener('click', e => { e.target.disabled = true; e.target.textContent = 'Abrindo o pagamento…'; compraExtra().finally(() => { e.target.disabled = false; e.target.textContent = 'Liberar mais 10 celulares (R$ 5)'; }); });
@@ -875,6 +907,7 @@ function desenhaAba() {
       const n = { ...c, chave: $('#ch').value.trim() };
       if (tem('marca')) { n.nomeFesta = $('#nf').value.trim(); n.cor = $('#cr').value; const f = $('#lg').files[0]; if (f) n.logo = await reduz(f, 200); }
       if (tem('limite')) n.limite = Math.max(0, Math.min(20, +$('#lm').value || 0));
+      if (tem('temas')) { n.tema = $('#tema').value; n.homenageado = ($('#hom')?.value || '').trim().slice(0, 60); if ($('#set')) n.setores = $('#set').value.slice(0, 300); }
       if (tem('nota')) {
         n.mic = $('#usaMic').checked;
         if (n.mic && !(await ligaMic())) { n.mic = false; aviso('Não consegui usar o microfone. Confira a permissão do navegador.'); }
@@ -967,7 +1000,7 @@ function modoDueto(conexao, meuNome) {
       $('#duoMic').addEventListener('click', async () => {
         const nome = meuNome(); if (!nome) return;
         if (!(await ligaMic())) return aviso('Não consegui usar o microfone. Libere a permissão no navegador.');
-        ligado = true; envia({ t: 'dueto', nome, aparelho }); desenha();
+        ligado = true; envia({ t: 'dueto', nome, aparelho, setor: $('#setor')?.value || '' }); desenha();
       });
       return;
     }
@@ -980,7 +1013,7 @@ function modoDueto(conexao, meuNome) {
       : `<p class="small">Microfone pronto. Quando a sua música começar, toque em "Vou cantar esta!".</p>`);
     $('#duoCanta')?.addEventListener('click', async () => {
       cantando = uidAtual; comecaOuvir(true);
-      envia({ t: 'dueto', nome: meuNome() || 'Convidado', aparelho }); envia({ t: 'cantando', uid: cantando });
+      envia({ t: 'dueto', nome: meuNome() || 'Convidado', aparelho, setor: $('#setor')?.value || '' }); envia({ t: 'cantando', uid: cantando });
       try { trava = await navigator.wakeLock?.request('screen'); } catch {}
       desenha();
     });
@@ -1014,6 +1047,7 @@ function telaCelular(sala) {
     <div class="card" id="duo" style="margin-top:12px" hidden></div>
     <form id="fn" class="card" style="margin-top:12px">
       <label for="nome" style="margin-top:0">Seu nome</label><input id="nome" value="${esc(eu.nome)}" placeholder="Como vão te chamar no palco" required>
+      <div id="setorBox" hidden><label for="setor">Seu setor</label><select id="setor"></select></div>
       <div id="fotoBox" hidden><label for="foto">Sua foto (opcional)</label><div class="linha"><img class="foto-prev" id="fprev" alt="" ${eu.foto ? `src="${esc(eu.foto)}"` : ''}><input id="foto" type="file" accept="image/*" style="flex:1"></div></div>
     </form>
     <form id="fb" class="card" style="margin-top:12px">
@@ -1031,7 +1065,7 @@ function telaCelular(sala) {
   const pede = (id, titulo) => {
     const nome = $('#nome').value.trim(); if (!nome) { $('#nome').focus(); aviso('Escreva seu nome primeiro'); return false; }
     guarda(); if (!conn?.open) { aviso('Sem conexão com a festa'); return false; }
-    conn.send({ t: 'pedido', id, titulo, cantor: nome, foto }); return true;
+    conn.send({ t: 'pedido', id, titulo, cantor: nome, foto, setor: $('#setor').value }); return true;
   };
   $('#fb').addEventListener('submit', e => {
     e.preventDefault();
@@ -1052,6 +1086,7 @@ function telaCelular(sala) {
       if (d.t === 'estado') {
         if (d.festa) $('#cnome').textContent = d.festa;
         if (d.foto) $('#fotoBox').hidden = false;
+        if (Array.isArray(d.setores) && d.setores.length) { const sel = $('#setor'), atual = sel.value || ls.get('pk_setor', ''); sel.innerHTML = d.setores.map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join(''); $('#setorBox').hidden = false; sel.onchange = () => ls.set('pk_setor', sel.value); }
         $('#cag').innerHTML = d.est.tocando ? `<b>${esc(d.est.tocando.cantor)}</b> — ${esc(d.est.tocando.titulo)}` : '<b>—</b>';
         $('#cfila').innerHTML = d.est.fila.length ? d.est.fila.map(m => `<li>${esc(m.cantor)} — ${esc(m.titulo)}</li>`).join('') : '<li class="muted">Fila vazia. Seja o primeiro!</li>';
       }

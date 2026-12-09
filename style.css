@@ -143,3 +143,4 @@ table.vendas{width:100%;border-collapse:collapse;margin-top:8px}
 .pacote.mensal ul{margin:0}
 .pacote .preco small{font-size:18px;font-weight:700}
 @media(max-width:760px){.pacote.mensal{grid-template-columns:minmax(0,1fr)}}
+.faixa-tema{display:inline-block;background:var(--sol);color:#1a1300;font-weight:800;border-radius:999px;padding:4px 14px;margin:0 0 8px;font-size:14px}
