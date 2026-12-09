@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
     if (p.user_id !== userId) await db.from("pedidos").update({ user_id: userId }).eq("id", p.id);
     const a = await conferirAssinatura(db, p.mp_assinatura);
     if (!a?.ate) return json({ erro: "A assinatura ainda não foi confirmada.", status: p.status }, 409);
-  } else await concedeLicenca(db, userId, p.pacote);
+  } else await concedeLicenca(db, userId, p.pacote, p.id);
   await db.from("pedidos").update({ status: "ativado", user_id: userId }).eq("id", p.id);
   return json({ ok: true, email: p.email, pacote: p.pacote });
 });

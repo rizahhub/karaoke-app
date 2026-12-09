@@ -1,5 +1,5 @@
 // Cria o pedido e a página de pagamento do Mercado Pago (Pix e cartão).
-import { admin, cors, json, MENSAL, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
+import { admin, cors, EXTRA10, json, MENSAL, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -7,11 +7,12 @@ Deno.serve(async (req) => {
   let corpo: { email?: string; pacote?: string; metodo?: string };
   try { corpo = await req.json(); } catch { return json({ erro: "Dados inválidos" }, 400); }
   const pacote = String(corpo.pacote ?? "");
-  if (!PRECOS[pacote] && pacote !== "auditorio") return json({ erro: "Pacote inválido" }, 400);
+  if (!PRECOS[pacote] && pacote !== "auditorio" && pacote !== "extra10") return json({ erro: "Pacote inválido" }, 400);
 
   const db = admin();
   const user = await usuarioDo(req);
   if (pacote === "auditorio") return assinar(db, user, String(corpo.email ?? ""));
+  if (pacote === "extra10") return extra(db, user, corpo.metodo);
   let email = String(corpo.email ?? "").trim().toLowerCase();
   let valor = PRECOS[pacote];
   if (user) {
@@ -108,4 +109,35 @@ async function assinar(db: ReturnType<typeof admin>, user: { id: string; email?:
   }
   await db.from("pedidos").update({ mp_assinatura: String(a.id) }).eq("id", pedido.id);
   return json({ url: a.init_point, pedido: pedido.id, token });
+}
+
+/* +10 celulares no dueto deste mês (só para quem assina o Microfone de Auditório). */
+async function extra(db: ReturnType<typeof admin>, user: { id: string; email?: string } | null, metodo?: string) {
+  if (!user) return json({ erro: "Entre na sua conta." }, 401);
+  const { data: lic } = await db.from("licencas").select("mensal_ate").eq("user_id", user.id).maybeSingle();
+  if (!lic?.mensal_ate || new Date(lic.mensal_ate) <= new Date()) return json({ erro: "Isso é só para quem assina o Microfone de Auditório." }, 400);
+  const email = user.email!.toLowerCase();
+  const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  const { data: pedido, error } = await db.from("pedidos")
+    .insert({ email, pacote: "extra10", valor: EXTRA10, user_id: user.id, token_ativacao: token })
+    .select("id").single();
+  if (error) return json({ erro: "Não foi possível criar o pedido" }, 500);
+  const fnUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mp-webhook`;
+  const volta = `${SITE}#festa`;
+  const mp = await fetch("https://api.mercadopago.com/checkout/preferences", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${Deno.env.get("MP_ACCESS_TOKEN")}`, "Content-Type": "application/json", "X-Idempotency-Key": pedido.id },
+    body: JSON.stringify({
+      items: [{ id: "extra10", title: "Palco Karaokê - Mais 10 celulares no dueto", quantity: 1, unit_price: EXTRA10, currency_id: "BRL" }],
+      payer: { email },
+      external_reference: pedido.id,
+      notification_url: fnUrl,
+      back_urls: { success: volta, pending: volta, failure: volta },
+      auto_return: "approved",
+      statement_descriptor: "PALCOKARAOKE",
+    }),
+  });
+  const pref = await mp.json();
+  if (!mp.ok || !pref.init_point) { console.error("MP extra", mp.status, pref); return json({ erro: "Pagamento indisponível no momento" }, 502); }
+  return json({ url: pref.init_point, pedido: pedido.id, token });
 }

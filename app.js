@@ -122,8 +122,8 @@ const FAQ = [
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
   ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
   ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
-  ['Como funciona o plano mensal?', 'O Microfone de Auditório é para bares, restaurantes e DJs: R$ 79 por mês no cartão, com tudo do Microfone sem Fio e o dueto liberado para todos os clientes da casa. A cobrança se repete sozinha e você cancela quando quiser pela sua conta do Mercado Pago ou pelo e-mail ' + CONTATO + '.'],
-  ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio. No plano mensal para bares, o dueto é liberado para todos os clientes.'],
+  ['Como funciona o plano mensal?', 'O Microfone de Auditório é para bares, restaurantes e DJs: R$ 79 por mês no cartão, com tudo do Microfone sem Fio e o dueto liberado para os clientes da casa, sem conta: 10 celulares por mês incluídos e mais 10 por R$ 5 quando precisar. A cobrança se repete sozinha e você cancela quando quiser pela sua conta do Mercado Pago ou pelo e-mail ' + CONTATO + '.'],
+  ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio. No plano mensal para bares, o dueto é liberado para os clientes da casa (10 celulares por mês, mais 10 por R$ 5).'],
   ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Com um microfone ligado no computador, a nota mede a voz de quem canta: se cantou a música toda, se ficou afinado e se teve energia. Sem microfone, a nota é só para animar a festa.'],
   ['Posso trocar de pacote depois?', 'Pode. Entre na sua conta e escolha um pacote maior: você paga só a diferença.'],
   ['Como recebo o acesso?', 'Assim que o pagamento é aprovado (no Pix leva segundos), você cria a sua senha na mesma hora e já pode usar.'],
@@ -175,7 +175,7 @@ function telaInicio() {
     <div class="pacote mensal" style="margin-top:18px">
       <div><span class="tag cor" style="align-self:flex-start">Para bares, restaurantes e DJs</span>
         <h3 style="margin-top:8px">${PACOTES.auditorio.nome}</h3><div class="preco">R$ ${PACOTES.auditorio.preco}<small> por mês</small></div></div>
-      <ul><li>Tudo do ${PACOTES.diamante.nome}</li><li class="novo">${RECURSOS.duetoLivre}</li><li class="novo">Nome e logo da sua casa na tela</li><li class="novo">Cobrança mensal no cartão, cancele quando quiser</li></ul>
+      <ul><li>Tudo do ${PACOTES.diamante.nome}</li><li class="novo">${RECURSOS.duetoLivre} (10 celulares por mês; +10 por R$ 5)</li><li class="novo">Nome e logo da sua casa na tela</li><li class="novo">Cobrança mensal no cartão, cancele quando quiser</li></ul>
       <a class="btn" href="#comprar-auditorio">Assinar ${PACOTES.auditorio.nome}</a>
     </div>
   </div></section>
@@ -592,7 +592,10 @@ function abreSala(tentativa = 0) {
     c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
     c.on('data', async d => {
       if (!d || typeof d !== 'object') return;
-      if (d.t === 'dueto' && tem('dueto')) { c.dueto = String(d.nome || 'Convidado').slice(0, 40); aviso(`${c.dueto} entrou no modo dueto`); }
+      if (d.t === 'dueto' && tem('dueto')) {
+        if (!(await aceitaAparelho(d.aparelho))) { c.send({ t: 'duetoNegado' }); aviso(`Limite do dueto deste mês atingido (${Cota.limite} celulares). Compre mais 10 em Ajustes.`); return; }
+        const novo = !c.dueto; c.dueto = String(d.nome || 'Convidado').slice(0, 40); if (novo) aviso(`${c.dueto} entrou no modo dueto`);
+      }
       if (d.t === 'cantando' && c.dueto && F.tocando && d.uid === F.tocando.uid) c.cantando = d.uid;
       if (d.t === 'notaVoz' && DuetoEspera) DuetoEspera(c, Math.max(40, Math.min(100, Math.round(+d.nota) || 0)));
       if (d.t === 'busca') c.send({ t: 'resultados', q: d.q, ...(await buscarYT(String(d.q).slice(0, 100))) });
@@ -641,6 +644,7 @@ function telaFesta() {
   $('#cheia').addEventListener('click', () => { const t = $('.tela'); (t.requestFullscreen || t.webkitRequestFullscreen)?.call(t)?.catch?.(() => {}); });
   $('#abrePub')?.addEventListener('click', () => { const w = window.open(location.pathname + '#publico', 'publico'); if (!w) aviso('Libere janelas pop-up para abrir a 2ª tela.'); setTimeout(transmite, 1500); });
   desenhaConvite(); desenhaFila(); desenhaAba(); abreSala(); assumeTela();
+  if (tem('duetoLivre')) carregaCota();
   carregaYT().then(() => {
     player = new YT.Player('player', { width: '100%', height: '100%', playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
       events: { onStateChange: e => { if (e.data === YT.PlayerState.ENDED) terminou(); },
@@ -728,6 +732,35 @@ function proxima() {
   if (m) toca(m);
   else { F.tocando = null; salva(); desenhaFila(); player?.stopVideo?.(); const v = $('#vazio'); if (v) v.style.display = ''; }
 }
+/* Microfone de Auditório: 10 celulares no dueto por mês, mais 10 a cada R$ 5. */
+const mesSP = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).slice(0, 7);
+const Cota = { mes: null, aparelhos: new Set(), limite: 10 };
+async function carregaCota() {
+  const mes = mesSP(); Cota.mes = mes;
+  if (!REAL || !U) { Cota.limite = 10; return Cota; }
+  const [{ data: ap }, { data: ex }] = await Promise.all([
+    sb.from('dueto_aparelhos').select('aparelho').eq('user_id', U.id).eq('mes', mes),
+    sb.from('dueto_extras').select('qtd').eq('user_id', U.id).eq('mes', mes)]);
+  Cota.aparelhos = new Set((ap || []).map(x => x.aparelho));
+  Cota.limite = 10 + (ex || []).reduce((t, x) => t + x.qtd, 0);
+  return Cota;
+}
+async function aceitaAparelho(ap) {
+  if (!tem('duetoLivre')) return true;
+  if (Cota.mes !== mesSP()) await carregaCota();
+  ap = String(ap || '').slice(0, 64);
+  if (ap.length < 8) return false;
+  if (Cota.aparelhos.has(ap)) return true;
+  if (Cota.aparelhos.size >= Cota.limite) { await carregaCota(); if (Cota.aparelhos.size >= Cota.limite) return false; }
+  if (REAL && U) { const { error } = await sb.from('dueto_aparelhos').insert({ user_id: U.id, mes: Cota.mes, aparelho: ap }); if (error && error.code !== '23505') return false; }
+  Cota.aparelhos.add(ap); return true;
+}
+async function compraExtra() {
+  const r = await chama('checkout', { pacote: 'extra10' });
+  if (!r?.url) return aviso(r?.erro || 'Não deu certo. Tente de novo.');
+  location.href = r.url;
+}
+
 /* Modo dueto: pede a nota a cada celular que cantou esta música e espera até 3 s. */
 let DuetoEspera = null;
 function notasDueto(m) {
@@ -830,8 +863,13 @@ function desenhaAba() {
       <label for="lg">Logo (imagem)</label><input id="lg" type="file" accept="image/*">` : bloqueio('marca')}
       ${tem('nota') ? `<label><input type="checkbox" id="usaMic" ${c.mic ? 'checked' : ''} style="width:auto;min-height:0;margin-right:8px">Nota pelo microfone (mede a voz de quem canta)</label>
       <p class="muted small">Use um microfone ligado neste computador. Na primeira vez o navegador pede permissão. Sem microfone, a nota continua sendo uma brincadeira.</p>` : ''}
+      ${tem('duetoLivre') ? `<div class="card" style="background:var(--bg);margin-top:16px"><b>Dueto deste mês</b><p id="cotaTxt" class="small">Carregando…</p><button type="button" class="sec" id="maisDuo">Liberar mais 10 celulares (R$ 5)</button><p class="muted small">Cada celular que liga o dueto conta uma vez por mês.</p></div>` : ''}
       ${tem('limite') ? `<label for="lm">Máximo de músicas por pessoa na fila (0 = sem limite)</label><input id="lm" type="number" min="0" max="20" value="${+c.limite || 0}" style="max-width:120px">` : '<div style="height:10px"></div>' + bloqueio('limite')}
       <p style="margin-top:16px"><button>Salvar ajustes</button></p></form>`;
+    if (tem('duetoLivre')) {
+      carregaCota().then(q => { const t = $('#cotaTxt'); if (t) t.textContent = `${q.aparelhos.size} de ${q.limite} celulares usados em ${q.mes.split('-').reverse().join('/')}.`; });
+      $('#maisDuo').addEventListener('click', e => { e.target.disabled = true; e.target.textContent = 'Abrindo o pagamento…'; compraExtra().finally(() => { e.target.disabled = false; e.target.textContent = 'Liberar mais 10 celulares (R$ 5)'; }); });
+    }
     $('#fa').addEventListener('submit', async e => {
       e.preventDefault();
       const n = { ...c, chave: $('#ch').value.trim() };
@@ -892,6 +930,9 @@ function modoDueto(conexao, meuNome) {
   let ligado = false, festaTem = false, livre = false, uidAtual = null, cantando = null, trava = null;
   const box = () => $('#duo');
   const envia = d => { const c = conexao(); if (c?.open) c.send(d); };
+  let aparelho = ls.get('pk_aparelho', null);
+  if (!aparelho) { aparelho = 'ap-' + (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now()); ls.set('pk_aparelho', aparelho); }
+  let negado = false;
   const pode = () => !REAL || livre || (U?.pacote && PACOTES[U.pacote]?.recursos.includes('dueto'));
   function desenha() {
     const el = box(); if (!el || !festaTem) return;
@@ -916,12 +957,17 @@ function modoDueto(conexao, meuNome) {
         <a class="btn" href="${location.pathname}#comprar-diamante">Fazer upgrade</a>`;
       return;
     }
+    if (negado) {
+      el.innerHTML = tit + `<p>O dueto desta casa chegou ao limite de celulares deste mês. Avise a equipe do bar para liberar mais.</p><button id="duoDeNovo" class="sec">Tentar de novo</button>`;
+      $('#duoDeNovo').addEventListener('click', () => { negado = false; ligado ? envia({ t: 'dueto', nome: meuNome() || 'Convidado', aparelho }) : 0; desenha(); });
+      return;
+    }
     if (!ligado) {
       el.innerHTML = tit + `<p class="small">${texto}</p><button id="duoMic">Ligar o microfone do celular</button>`;
       $('#duoMic').addEventListener('click', async () => {
         const nome = meuNome(); if (!nome) return;
         if (!(await ligaMic())) return aviso('Não consegui usar o microfone. Libere a permissão no navegador.');
-        ligado = true; envia({ t: 'dueto', nome }); desenha();
+        ligado = true; envia({ t: 'dueto', nome, aparelho }); desenha();
       });
       return;
     }
@@ -934,7 +980,7 @@ function modoDueto(conexao, meuNome) {
       : `<p class="small">Microfone pronto. Quando a sua música começar, toque em "Vou cantar esta!".</p>`);
     $('#duoCanta')?.addEventListener('click', async () => {
       cantando = uidAtual; comecaOuvir(true);
-      envia({ t: 'dueto', nome: meuNome() || 'Convidado' }); envia({ t: 'cantando', uid: cantando });
+      envia({ t: 'dueto', nome: meuNome() || 'Convidado', aparelho }); envia({ t: 'cantando', uid: cantando });
       try { trava = await navigator.wakeLock?.request('screen'); } catch {}
       desenha();
     });
@@ -946,6 +992,7 @@ function modoDueto(conexao, meuNome) {
       if (uid !== uidAtual) { if (cantando && cantando !== uid) { notaDoMic(true); cantando = null; } uidAtual = uid; }
       desenha();
     },
+    negado() { negado = true; cantando = null; notaDoMic(true); desenha(); },
     fim(d) {
       if (!cantando || d.uid !== cantando) return;
       const nota = notaDoMic(true); cantando = null;
@@ -1010,6 +1057,7 @@ function telaCelular(sala) {
       }
       if (d.t === 'estado') Duo.estado(d);
       if (d.t === 'fim') Duo.fim(d);
+      if (d.t === 'duetoNegado') Duo.negado();
       if (d.t === 'ok') aviso(`Pedido feito! Você é o ${d.posicao}º da fila.`);
       if (d.t === 'erro') aviso(d.msg);
       if (d.t === 'resultados') {

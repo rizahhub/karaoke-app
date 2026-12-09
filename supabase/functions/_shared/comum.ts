@@ -3,6 +3,8 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 export const PRECOS: Record<string, number> = { prata: 37, ouro: 57, diamante: 77 };
 export const NOMES: Record<string, string> = { prata: "Microfone Desodorante", ouro: "Microfone de Fio", diamante: "Microfone sem Fio", auditorio: "Microfone de Auditório" };
 export const MENSAL = 79; // Microfone de Auditório, por mês
+export const EXTRA10 = 5; // +10 celulares no dueto do mês
+export const mesSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
 export const ORDEM = ["prata", "ouro", "diamante"];
 export const SITE = Deno.env.get("SITE_URL") ?? "https://rizahhub.github.io/karaoke-app/";
 
@@ -28,7 +30,12 @@ export async function usuarioDo(req: Request) {
 }
 
 /** Dá a licença ao usuário, sem nunca rebaixar o pacote. */
-export async function concedeLicenca(db: ReturnType<typeof admin>, userId: string, pacote: string) {
+export async function concedeLicenca(db: ReturnType<typeof admin>, userId: string, pacote: string, pedidoId?: string) {
+  if (pacote === "extra10") {
+    const { error } = await db.from("dueto_extras").upsert({ user_id: userId, mes: mesSP(), qtd: 10, pedido_id: pedidoId }, { onConflict: "pedido_id", ignoreDuplicates: true });
+    if (error) throw error;
+    return;
+  }
   const { data: atual } = await db.from("licencas").select("pacote").eq("user_id", userId).maybeSingle();
   if (atual && ORDEM.indexOf(atual.pacote) >= ORDEM.indexOf(pacote)) return;
   const { error } = await db.from("licencas").upsert({ user_id: userId, pacote, atualizado_em: new Date().toISOString() });

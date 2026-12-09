@@ -58,6 +58,7 @@ Deno.serve(async (req) => {
     await db.from("pedidos").update({ status: "devolvido" }).eq("id", p.id);
 
     // 2) Ajusta o acesso: fica o maior pacote das compras que não foram devolvidas.
+    if (p.pacote === "extra10") { await db.from("dueto_extras").delete().eq("pedido_id", p.id); return json({ ok: true }); }
     if (p.user_id) {
       const { data: outros } = await db.from("pedidos").select("pacote").eq("user_id", p.user_id).in("status", ["pago", "ativado"]);
       const melhor = (outros ?? []).map((o) => o.pacote).filter((x) => ORDEM.includes(x)).sort((a, b) => ORDEM.indexOf(b) - ORDEM.indexOf(a))[0];

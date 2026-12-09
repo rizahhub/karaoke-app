@@ -65,7 +65,7 @@ Deno.serve(async (req) => {
     userId = data ?? null;
   }
   if (userId) {
-    await concedeLicenca(db, userId, pedido.pacote);
+    await concedeLicenca(db, userId, pedido.pacote, pedido.id);
     await db.from("pedidos").update({ status: "ativado", user_id: userId }).eq("id", pedido.id);
   }
   return new Response("ok");
