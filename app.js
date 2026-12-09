@@ -166,19 +166,40 @@ function telaComprar(p) {
     <p class="muted">${atual ? `Upgrade do ${PACOTES[atual].nome}: você paga só a diferença.` : 'Pagamento único. Pix ou cartão pelo Mercado Pago.'}</p>
     <form id="f">
       ${u ? `<p>Conta: <b>${esc(u.email)}</b></p>` : `<label for="em">Seu e-mail (vai ser o seu login)</label><input id="em" type="email" required autocomplete="email">`}
-      <p style="margin-top:18px"><button type="submit" id="pagar">Pagar com Pix ou cartão</button></p>
-      <p class="muted small">Você vai para a página segura do Mercado Pago e volta aqui depois de pagar.</p>
-    </form>`}
+      <div class="linha" style="margin-top:18px"><button type="submit" id="pagar" data-m="pix">Pagar com Pix</button><button type="submit" class="sec" id="pagarc" data-m="cartao">Pagar com cartão</button></div>
+      <p class="muted small" style="margin-top:10px">Pagamento processado pelo Mercado Pago. No cartão você vai para a página segura deles e volta aqui depois.</p>
+    </form><div id="pixbox" hidden></div>`}
   </div></section>`;
   ligaTopo();
   $('#f')?.addEventListener('submit', async e => {
     e.preventDefault();
-    const bt = $('#pagar'); bt.disabled = true; bt.textContent = 'Abrindo o pagamento…';
-    const r = await chama('checkout', { pacote: p, email: $('#em')?.value.trim() });
-    if (!r?.url) { aviso(r?.erro || 'Não deu certo. Tente de novo.'); bt.disabled = false; bt.textContent = 'Pagar com Pix ou cartão'; return; }
-    ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
+    const metodo = e.submitter?.dataset.m || 'pix', bt = e.submitter || $('#pagar'), txt = bt.textContent;
+    document.querySelectorAll('#f button').forEach(b => b.disabled = true); bt.textContent = 'Abrindo o pagamento…';
+    const r = await chama('checkout', { pacote: p, email: $('#em')?.value.trim(), metodo });
+    const volta = () => { document.querySelectorAll('#f button').forEach(b => b.disabled = false); bt.textContent = txt; };
+    if (r?.pedido) ls.set('pk_ultimo_pedido', { pedido: r.pedido, t: r.token });
+    if (r?.pix) return mostraPix(r);
+    if (!r?.url) { aviso(r?.erro || 'Não deu certo. Tente de novo.'); return volta(); }
     location.href = r.url;
   });
+  function mostraPix(r) {
+    $('#f').hidden = true;
+    const box = $('#pixbox'); box.hidden = false;
+    box.innerHTML = `<p><b>Pague com Pix</b> no app do seu banco: leia o QR Code ou use o código copia e cola.</p>
+      <div class="pix"><img alt="QR Code Pix" src="data:image/png;base64,${esc(r.pix.img)}"></div>
+      <input id="pixcod" readonly value="${esc(r.pix.qr)}" aria-label="Código Pix copia e cola">
+      <p style="margin-top:10px"><button type="button" id="copiapix">Copiar código Pix</button></p>
+      <p class="muted" id="pixst">Aguardando o pagamento… assim que cair, esta página avança sozinha.</p>`;
+    $('#copiapix').addEventListener('click', () => { $('#pixcod').select(); navigator.clipboard?.writeText(r.pix.qr).then(() => aviso('Código copiado'), () => aviso('Selecione e copie o código')); });
+    let n = 0;
+    const confere = async () => {
+      if (!$('#pixbox')) return;
+      const st = await chama('ativar', { pedido: r.pedido, token: r.token, so_status: true });
+      if (st?.status && st.status !== 'pendente') { location.href = location.pathname + '?pedido=' + encodeURIComponent(r.pedido) + '&t=' + encodeURIComponent(r.token) + '&r=ok'; return; }
+      if (++n < 225) setTimeout(confere, 4000); else $('#pixst').textContent = 'O código venceu. Volte e gere outro.';
+    };
+    setTimeout(confere, 4000);
+  }
 }
 
 /* Volta do Mercado Pago: espera a confirmação e cria a senha */
