@@ -422,13 +422,13 @@ async function telaPainel() {
   if (!r?.vendas) { el.innerHTML = `<p>${esc(r?.erro || 'Não foi possível carregar.')}</p>`; return; }
   const V = r.vendas, boas = V.filter(v => v.status !== 'devolvido');
   const hoje = new Date(), mes = v => { const d = new Date(v.pago_em || v.criado_em); return d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear(); };
-  const soma = a => a.reduce((t, v) => t + Number(v.valor), 0);
+  const soma = a => a.reduce((t, v) => t + Number(v.valor), 0), nv = n => n + (n === 1 ? ' venda' : ' vendas');
   const porPac = ordem.map(p => ({ p, n: boas.filter(v => v.pacote === p).length }));
   const maxN = Math.max(1, ...porPac.map(x => x.n));
   el.innerHTML = `
     <div class="kpis">
-      <div class="card"><span class="muted small">Receita este mês</span><b>${brl(soma(boas.filter(mes)))}</b><span class="small muted">${boas.filter(mes).length} vendas</span></div>
-      <div class="card"><span class="muted small">Receita total</span><b>${brl(soma(boas))}</b><span class="small muted">${boas.length} vendas</span></div>
+      <div class="card"><span class="muted small">Receita este mês</span><b>${brl(soma(boas.filter(mes)))}</b><span class="small muted">${nv(boas.filter(mes).length)}</span></div>
+      <div class="card"><span class="muted small">Receita total</span><b>${brl(soma(boas))}</b><span class="small muted">${nv(boas.length)}</span></div>
       <div class="card"><span class="muted small">Devoluções</span><b>${V.length - boas.length}</b><span class="small muted">${brl(soma(V.filter(v => v.status === 'devolvido')))}</span></div>
     </div>
     <div class="card" style="margin-top:16px"><h3>Vendas por pacote</h3>
