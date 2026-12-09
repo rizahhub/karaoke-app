@@ -166,8 +166,8 @@ function telaComprar(p) {
     <p class="muted">${atual ? `Upgrade do ${PACOTES[atual].nome}: você paga só a diferença.` : 'Pagamento único. Pix ou cartão pelo Mercado Pago.'}</p>
     <form id="f">
       ${u ? `<p>Conta: <b>${esc(u.email)}</b></p>` : `<label for="em">Seu e-mail (vai ser o seu login)</label><input id="em" type="email" required autocomplete="email">`}
-      <div class="linha" style="margin-top:18px"><button type="submit" id="pagar" data-m="pix">Pagar com Pix</button><button type="submit" class="sec" id="pagarc" data-m="cartao">Pagar com cartão</button></div>
-      <p class="muted small" style="margin-top:10px">Pagamento processado pelo Mercado Pago. No cartão você vai para a página segura deles e volta aqui depois.</p>
+      <p style="margin-top:18px"><button type="submit" id="pagar" data-m="cartao">Pagar com Pix ou cartão</button></p>
+      <p class="muted small">Você vai para a página segura do Mercado Pago e volta aqui depois de pagar.</p>
     </form><div id="pixbox" hidden></div>`}
   </div></section>`;
   ligaTopo();
