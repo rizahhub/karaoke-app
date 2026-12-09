@@ -25,7 +25,8 @@ const RECURSOS = {
   limite: 'Limite de músicas por pessoa',
   torneio: 'Modo torneio com pódio',
   maisCantadas: 'Ranking das mais cantadas',
-  resumo: 'Resumo da festa'
+  resumo: 'Resumo da festa',
+  dueto: 'Modo dueto (nota pelo celular de cada cantor)'
 };
 const PACOTES = {
   prata:    { nome: 'Microfone Desodorante', preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
@@ -115,6 +116,7 @@ const FAQ = [
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
   ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
   ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
+  ['Como funciona o modo dueto?', 'Está no Microfone sem Fio. Cada cantor abre o QR Code no próprio celular, entra com a sua conta e liga o microfone do celular. O celular fica perto de quem canta e só escuta a voz para dar a nota; o som não sai nele. Cada cantor precisa ter a própria conta com o Microfone sem Fio.'],
   ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Com um microfone ligado no computador, a nota mede a voz de quem canta: se cantou a música toda, se ficou afinado e se teve energia. Sem microfone, a nota é só para animar a festa.'],
   ['Posso trocar de pacote depois?', 'Pode. Entre na sua conta e escolha um pacote maior: você paga só a diferença.'],
   ['Como recebo o acesso?', 'Assim que o pagamento é aprovado (no Pix leva segundos), você cria a sua senha na mesma hora e já pode usar.'],
@@ -498,7 +500,7 @@ const salva = () => { ls.set('pk_festa', F); transmite(); };
 const canal = ('BroadcastChannel' in window) ? new BroadcastChannel('pk_publico') : null;
 let conexoes = [];
 function resumoEstado() {
-  return { tocando: F.tocando && { titulo: F.tocando.titulo, cantor: F.tocando.cantor }, fila: F.fila.slice(0, 8).map(m => ({ titulo: m.titulo, cantor: m.cantor })) };
+  return { tocando: F.tocando && { titulo: F.tocando.titulo, cantor: F.tocando.cantor, uid: F.tocando.uid }, fila: F.fila.slice(0, 8).map(m => ({ titulo: m.titulo, cantor: m.cantor })) };
 }
 function transmite() {
   const est = resumoEstado();
@@ -537,10 +539,13 @@ function abreSala(tentativa = 0) {
   peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
   peer.on('connection', c => {
     conexoes.push(c);
-    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto') }));
+    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto') }));
     c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
     c.on('data', async d => {
       if (!d || typeof d !== 'object') return;
+      if (d.t === 'dueto' && tem('dueto')) { c.dueto = String(d.nome || 'Convidado').slice(0, 40); aviso(`${c.dueto} entrou no modo dueto`); }
+      if (d.t === 'cantando' && c.dueto && F.tocando && d.uid === F.tocando.uid) c.cantando = d.uid;
+      if (d.t === 'notaVoz' && DuetoEspera) DuetoEspera(c, Math.max(40, Math.min(100, Math.round(+d.nota) || 0)));
       if (d.t === 'busca') c.send({ t: 'resultados', q: d.q, ...(await buscarYT(String(d.q).slice(0, 100))) });
       if (d.t === 'pedido') {
         const id = idDoLink(d.id); if (!id) return c.send({ t: 'erro', msg: 'Link inválido.' });
@@ -641,16 +646,16 @@ function tomMic() {
   for (let lag = min; lag <= max; lag++) { let c = 0; for (let i = 0; i < n - lag; i++) c += b[i] * b[i + lag]; c /= e0 || 1; if (c > melhorC) { melhorC = c; melhor = lag; } }
   return melhorC > 0.5 ? sr / melhor : 0;
 }
-function comecaOuvir() {
-  if (!Mic.an || !cfg().mic) return;
+function comecaOuvir(forcar) {
+  if (!Mic.an || !(forcar || cfg().mic)) return;
   Mic.amostras = []; clearInterval(Mic.timer);
   Mic.ctx.resume?.();
   Mic.timer = setInterval(() => { const v = rmsMic(); Mic.amostras.push({ v, f: v > Mic.piso ? tomMic() : 0 }); }, 120);
 }
-function notaDoMic() {
+function notaDoMic(forcar) {
   clearInterval(Mic.timer);
   const a = Mic.amostras; Mic.amostras = [];
-  if (!Mic.an || !cfg().mic || a.length < 50) return null;
+  if (!Mic.an || !(forcar || cfg().mic) || a.length < 50) return null;
   const voz = a.filter(x => x.v > Mic.piso && x.f > 0);
   const presenca = voz.length / a.length;
   const afinacao = voz.length ? voz.filter(x => { const semi = 12 * Math.log2(x.f / 440); return Math.abs(semi - Math.round(semi)) < 0.3; }).length / voz.length : 0;
@@ -674,19 +679,41 @@ function proxima() {
   if (m) toca(m);
   else { F.tocando = null; salva(); desenhaFila(); player?.stopVideo?.(); const v = $('#vazio'); if (v) v.style.display = ''; }
 }
-function terminou() {
-  const m = F.tocando; if (!m) return;
+/* Modo dueto: pede a nota a cada celular que cantou esta música e espera até 3 s. */
+let DuetoEspera = null;
+function notasDueto(m) {
+  const cs = conexoes.filter(c => c.open && c.dueto && c.cantando === m.uid);
+  if (!tem('dueto') || !cs.length) return Promise.resolve([]);
+  return new Promise(res => {
+    const notas = [];
+    const fim = () => { clearTimeout(t); DuetoEspera = null; res(notas); };
+    const t = setTimeout(fim, 3000);
+    DuetoEspera = (c, nota) => { if (!cs.includes(c) || notas.some(n => n.c === c)) return; notas.push({ c, cantor: c.dueto, nota }); if (notas.length === cs.length) fim(); };
+    cs.forEach(c => { try { c.send({ t: 'fim', uid: m.uid }); } catch {} });
+  });
+}
+const frase = n => n >= 95 ? 'Arrasou!' : n >= 85 ? 'Mandou muito bem!' : 'Valeu pela coragem!';
+let terminando = false;
+async function terminou() {
+  const m = F.tocando; if (!m || terminando) return;
   if (!tem('nota')) { F.historico.push({ ...m, nota: null, foto: '', quando: Date.now() }); return proxima(); }
-  /* Com o microfone ligado, a nota vem da voz; sem ele, é uma nota de animação. */
-  const nota = notaDoMic() ?? Math.round(70 + Math.random() * 30 - Math.random() * 10);
-  F.historico.push({ id: m.id, titulo: m.titulo, cantor: m.cantor, nota, torneio: F.torneio, quando: Date.now() });
-  F.tocando = null; salva();
+  terminando = true;
   player?.stopVideo?.();
+  const duo = await notasDueto(m);
+  conexoes.forEach(c => { if (c.cantando === m.uid) c.cantando = null; });
+  /* Dueto: uma nota por celular. Senão, com o microfone ligado a nota vem da voz; sem ele, é uma nota de animação. */
+  const notas = duo.length ? duo.map(d => ({ cantor: d.cantor, nota: d.nota }))
+    : [{ cantor: m.cantor, nota: notaDoMic() ?? Math.round(70 + Math.random() * 30 - Math.random() * 10) }];
+  if (duo.length) notaDoMic();
+  notas.forEach(n => F.historico.push({ id: m.id, titulo: m.titulo, cantor: n.cantor, nota: n.nota, torneio: F.torneio, quando: Date.now() }));
+  F.tocando = null; salva();
   const ov = $('#ov');
-  ov.innerHTML = `<div>${tem('foto') && m.foto ? `<img class="cantor-foto" src="${esc(m.foto)}" alt="">` : ''}<p style="font-size:22px;margin:0">${esc(m.cantor)}</p><div class="nota">${nota}</div><p>${nota >= 95 ? 'Arrasou!' : nota >= 85 ? 'Mandou muito bem!' : 'Valeu pela coragem!'}</p></div>`;
+  ov.innerHTML = notas.length > 1
+    ? `<div><p style="font-size:20px;margin:0">Dueto</p><div class="duo">${notas.map(n => `<div><p style="font-size:22px;margin:0">${esc(n.cantor)}</p><div class="nota">${n.nota}</div><p>${frase(n.nota)}</p></div>`).join('')}</div></div>`
+    : `<div>${tem('foto') && m.foto && !duo.length ? `<img class="cantor-foto" src="${esc(m.foto)}" alt="">` : ''}<p style="font-size:22px;margin:0">${esc(notas[0].cantor)}</p><div class="nota">${notas[0].nota}</div><p>${frase(notas[0].nota)}</p></div>`;
   ov.classList.add('on');
-  canal?.postMessage({ t: 'nota', cantor: m.cantor, nota });
-  setTimeout(() => { ov.classList.remove('on'); proxima(); desenhaAba(); }, 6000);
+  canal?.postMessage({ t: 'nota', lista: notas });
+  setTimeout(() => { ov.classList.remove('on'); terminando = false; proxima(); desenhaAba(); }, 6000);
 }
 
 function ranking(lista) {
@@ -805,9 +832,79 @@ function telaPublico() {
   canal && (canal.onmessage = e => {
     const d = e.data;
     if (d.t === 'estado') pinta(d);
-    if (d.t === 'nota') { modal(`<p style="font-size:28px;margin:0">${esc(d.cantor)}</p><div class="nota">${+d.nota}</div>`); setTimeout(fechaModal, 6000); }
+    if (d.t === 'nota') { const l = d.lista || [{ cantor: d.cantor, nota: d.nota }]; modal(`<div class="duo">${l.map(n => `<div><p style="font-size:28px;margin:0">${esc(n.cantor)}</p><div class="nota">${+n.nota}</div></div>`).join('')}</div>`); setTimeout(fechaModal, 6000); }
     if (d.t === 'podio') { const t = d.top || []; modal(`<h2>Pódio</h2><div class="podio">${[1,0,2].filter(i => t[i]).map(i => `<div class="p${i+1}"><span class="pos">${i+1}º</span>${esc(t[i].cantor)}<span>${+t[i].media}</span></div>`).join('')}</div>`); setTimeout(fechaModal, 15000); }
   });
+}
+
+/* ---------- Modo dueto (celular de cada cantor) ---------- */
+const TEXTO_DUETO = 'No modo dueto, cada cantor usa o próprio celular para ganhar a sua nota. Deixe o celular perto de você enquanto canta: ele só escuta a sua voz para o sistema dar a nota. O som não sai no celular, continua saindo na TV e no microfone da festa. Cada cantor precisa ter a própria conta com o Microfone sem Fio ou o Microfone de Auditório.';
+function modoDueto(conexao, meuNome) {
+  let ligado = false, festaTem = false, uidAtual = null, cantando = null, trava = null;
+  const box = () => $('#duo');
+  const envia = d => { const c = conexao(); if (c?.open) c.send(d); };
+  const pode = () => !REAL || (U?.pacote && PACOTES[U.pacote]?.recursos.includes('dueto'));
+  function desenha() {
+    const el = box(); if (!el || !festaTem) return;
+    el.hidden = false;
+    const tit = `<h3 style="margin-top:0">Modo dueto</h3>`;
+    if (REAL && !U) {
+      el.innerHTML = tit + `<p class="small">${TEXTO_DUETO}</p>
+        <form id="duoLogin"><label for="duoEmail">E-mail da sua conta</label><input id="duoEmail" type="email" autocomplete="email" required>
+        <label for="duoSenha">Senha</label><input id="duoSenha" type="password" autocomplete="current-password" required>
+        <button style="margin-top:10px">Entrar para cantar em dueto</button></form>`;
+      $('#duoLogin').addEventListener('submit', async e => {
+        e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true;
+        const { error } = await sb.auth.signInWithPassword({ email: $('#duoEmail').value.trim(), password: $('#duoSenha').value });
+        if (error) { b.disabled = false; return aviso('E-mail ou senha incorretos.'); }
+        await carregaUsuario(); desenha();
+      });
+      return;
+    }
+    if (!pode()) {
+      el.innerHTML = tit + `<p class="small">${TEXTO_DUETO}</p><p>Sua conta${U?.pacote ? ` tem o ${esc(PACOTES[U.pacote].nome)}` : ' ainda não tem pacote'}. Para cantar em dueto, ela precisa do Microfone sem Fio.</p>
+        <a class="btn" href="${location.pathname}#comprar-diamante">Fazer upgrade</a>`;
+      return;
+    }
+    if (!ligado) {
+      el.innerHTML = tit + `<p class="small">${TEXTO_DUETO}</p><button id="duoMic">Ligar o microfone do celular</button>`;
+      $('#duoMic').addEventListener('click', async () => {
+        const nome = meuNome(); if (!nome) return;
+        if (!(await ligaMic())) return aviso('Não consegui usar o microfone. Libere a permissão no navegador.');
+        ligado = true; envia({ t: 'dueto', nome }); desenha();
+      });
+      return;
+    }
+    if (cantando && cantando === uidAtual) {
+      el.innerHTML = tit + `<p><b>Ouvindo você cantar…</b></p><p class="small muted">Deixe o celular perto de você e com a tela ligada. A nota aparece na TV no fim da música.</p>`;
+      return;
+    }
+    el.innerHTML = tit + (uidAtual
+      ? `<p class="small">Vai cantar a música que está tocando agora? Toque no botão logo no começo.</p><button id="duoCanta">Vou cantar esta!</button>`
+      : `<p class="small">Microfone pronto. Quando a sua música começar, toque em "Vou cantar esta!".</p>`);
+    $('#duoCanta')?.addEventListener('click', async () => {
+      cantando = uidAtual; comecaOuvir(true);
+      envia({ t: 'dueto', nome: meuNome() || 'Convidado' }); envia({ t: 'cantando', uid: cantando });
+      try { trava = await navigator.wakeLock?.request('screen'); } catch {}
+      desenha();
+    });
+  }
+  return {
+    estado(d) {
+      if (d.dueto !== undefined) festaTem = !!d.dueto;
+      const uid = d.est?.tocando?.uid || null;
+      if (uid !== uidAtual) { if (cantando && cantando !== uid) { notaDoMic(true); cantando = null; } uidAtual = uid; }
+      desenha();
+    },
+    fim(d) {
+      if (!cantando || d.uid !== cantando) return;
+      const nota = notaDoMic(true); cantando = null;
+      try { trava?.release(); } catch {} trava = null;
+      if (nota != null) { envia({ t: 'notaVoz', nota }); aviso(`Sua nota: ${nota}`); }
+      else aviso('Não deu para ouvir o suficiente para dar nota.');
+      desenha();
+    }
+  };
 }
 
 /* ---------- Celular do convidado ---------- */
@@ -817,6 +914,7 @@ function telaCelular(sala) {
     <div class="marca" style="margin-bottom:12px">${mic}<span id="cnome">Palco Karaokê</span></div>
     <div class="status" id="cst">Conectando à festa…</div>
     <div class="card" id="agoraCel"><span class="muted small">Cantando agora</span><div id="cag"><b>—</b></div></div>
+    <div class="card" id="duo" style="margin-top:12px" hidden></div>
     <form id="fn" class="card" style="margin-top:12px">
       <label for="nome" style="margin-top:0">Seu nome</label><input id="nome" value="${esc(eu.nome)}" placeholder="Como vão te chamar no palco" required>
       <div id="fotoBox" hidden><label for="foto">Sua foto (opcional)</label><div class="linha"><img class="foto-prev" id="fprev" alt="" ${eu.foto ? `src="${esc(eu.foto)}"` : ''}><input id="foto" type="file" accept="image/*" style="flex:1"></div></div>
@@ -846,6 +944,7 @@ function telaCelular(sala) {
     $('#res').innerHTML = '<p class="muted">Buscando…</p>';
     conn.send({ t: 'busca', q });
   });
+  const Duo = modoDueto(() => conn, () => { const n = $('#nome').value.trim(); if (!n) { $('#nome').focus(); aviso('Escreva seu nome primeiro'); } else guarda(); return n; });
   if (typeof Peer === 'undefined') return st('Não foi possível conectar. Verifique a internet.');
   const p = new Peer();
   p.on('open', () => {
@@ -859,6 +958,8 @@ function telaCelular(sala) {
         $('#cag').innerHTML = d.est.tocando ? `<b>${esc(d.est.tocando.cantor)}</b> — ${esc(d.est.tocando.titulo)}` : '<b>—</b>';
         $('#cfila').innerHTML = d.est.fila.length ? d.est.fila.map(m => `<li>${esc(m.cantor)} — ${esc(m.titulo)}</li>`).join('') : '<li class="muted">Fila vazia. Seja o primeiro!</li>';
       }
+      if (d.t === 'estado') Duo.estado(d);
+      if (d.t === 'fim') Duo.fim(d);
       if (d.t === 'ok') aviso(`Pedido feito! Você é o ${d.posicao}º da fila.`);
       if (d.t === 'erro') aviso(d.msg);
       if (d.t === 'resultados') {

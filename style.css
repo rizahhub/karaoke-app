@@ -137,3 +137,5 @@ table.vendas{width:100%;border-collapse:collapse;margin-top:8px}
 .vendas td.num{text-align:right;white-space:nowrap}
 @media(max-width:600px){.kpis{grid-template-columns:minmax(0,1fr)}.vendas td.num{text-align:start}}
 @media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--bg3)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--muted);font-size:13px}.stack td:empty{display:none}}
+.duo{display:flex;flex-wrap:wrap;gap:24px 48px;justify-content:center;align-items:flex-end}
+.duo .nota{font-size:clamp(64px,10vw,140px)}
