@@ -479,7 +479,7 @@ async function telaPainel() {
     <p class="muted small">A garantia é de 7 dias. "Devolver" devolve o dinheiro pelo Mercado Pago e tira o pacote do cliente.</p>
     ${V.length ? `<table class="stack vendas"><thead><tr><th>Data</th><th>Cliente</th><th>Pacote</th><th>Valor</th><th>Situação</th><th></th></tr></thead><tbody>
       ${V.map((v, i) => { const dias = Math.floor((Date.now() - new Date(v.pago_em || v.criado_em)) / 864e5); return `<tr>
-        <td data-l="Data">${dataBR(v.pago_em || v.criado_em)}</td><td data-l="Cliente">${esc(v.email)}</td><td data-l="Pacote">${esc(PACOTES[v.pacote]?.nome || v.pacote)}</td><td class="num" data-l="Valor">${brl(v.valor)}</td>
+        <td data-l="Data">${dataBR(v.pago_em || v.criado_em)}</td><td data-l="Cliente">${esc(v.email)}</td><td data-l="Pacote">${esc(PACOTES[v.pacote]?.nome || (v.pacote === 'extra10' ? '+10 celulares no dueto' : v.pacote))}</td><td class="num" data-l="Valor">${brl(v.valor)}</td>
         <td data-l="Situação">${v.status === 'devolvido' ? '<span class="tag">Devolvida</span>' : `<span class="tag cor">Paga</span> <span class="small muted">${dias < 7 ? `garantia: ${7 - dias} dia(s)` : 'garantia encerrada'}</span>`}</td>
         <td data-l="">${v.status === 'devolvido' ? '' : `<button class="fant" data-dev="${i}" style="padding:6px 12px;min-height:36px;font-size:13px">${v.pacote === 'auditorio' ? 'Cancelar assinatura' : 'Devolver'}</button>`}</td></tr>`; }).join('')}
     </tbody></table>` : '<p class="muted">Nenhuma venda ainda. Quando alguém comprar, aparece aqui.</p>'}`;
