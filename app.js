@@ -106,6 +106,19 @@ function ligaTopo() {
 }
 
 /* ---------- Vitrine ---------- */
+const CONTATO = 'palcokaraokebr@gmail.com';
+const FAQ = [
+  ['Preciso instalar alguma coisa?', 'Não. O Palco Karaokê abre no navegador. Na TV ou no computador você entra com a sua conta; os convidados só leem o QR Code com a câmera do celular.'],
+  ['As músicas estão incluídas?', 'O programa toca os vídeos de karaokê que já existem no YouTube, que tem milhares de opções em todos os estilos. O Palco Karaokê não vende nem distribui músicas.'],
+  ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
+  ['É pagamento único ou mensalidade?', 'Pagamento único. Você paga uma vez e usa sempre que quiser, em quantas festas quiser.'],
+  ['Posso usar em mais de uma TV?', 'Cada licença funciona em uma TV por vez. Se abrir em outra tela, a primeira pausa e pergunta onde você quer continuar.'],
+  ['Como funciona a nota do cantor?', 'No fim de cada música aparece uma nota na tela para animar a festa. Ela é uma brincadeira e não mede a afinação.'],
+  ['Posso trocar de pacote depois?', 'Pode. Entre na sua conta e escolha um pacote maior: você paga só a diferença.'],
+  ['Como recebo o acesso?', 'Assim que o pagamento é aprovado (no Pix leva segundos), você cria a sua senha na mesma hora e já pode usar.'],
+  ['E se eu não gostar?', 'Você tem 7 dias de garantia. Mande um e-mail para ' + CONTATO + ' e devolvemos o valor.']
+];
+
 function telaInicio() {
   aplicaMarca();
   const luzes = [0,1,2,3,4].map(i => `<g class="luz" style="animation-delay:${-i*1.3}s"><polygon points="${60+i*70},0 ${30+i*70},260 ${110+i*70},260" fill="#ffd23f" opacity=".09"/></g>`).join('');
@@ -149,7 +162,30 @@ function telaInicio() {
         <a class="btn ${p === 'ouro' ? '' : 'sec'}" href="#comprar-${p}">Comprar ${k.nome}</a></div>`;
     }).join('')}</div>
   </div></section>
-  <footer class="rodape">Protótipo para testes. Pagamentos e contas são simulados e ficam guardados só neste navegador.</footer>`;
+  <section class="band" style="background:var(--bg2)"><div class="wrap garantia">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="var(--sol)"/><circle cx="60" cy="60" r="44" fill="none" stroke="#1a1300" stroke-width="3" stroke-dasharray="4 6"/><text x="60" y="58" text-anchor="middle" font-family="Baloo 2" font-weight="800" font-size="34" fill="#1a1300">7</text><text x="60" y="80" text-anchor="middle" font-family="Nunito Sans" font-weight="800" font-size="13" fill="#1a1300">DIAS</text></svg>
+    <div><h2>Garantia de 7 dias</h2><p>Comprou e não gostou? Em até 7 dias depois da compra você pede o dinheiro de volta, sem precisar explicar. É só mandar um e-mail para <b>${esc(CONTATO)}</b> com o e-mail da sua conta.</p></div>
+  </div></section>
+  <section class="band"><div class="wrap">
+    <h2>O que você precisa</h2>
+    <div class="passos">
+      <div class="card"><b>Uma TV ou computador</b>Com internet e navegador (Chrome, Edge, Safari). Smart TV com navegador também serve, ou um notebook ligado na TV pelo cabo HDMI.</div>
+      <div class="card"><b>Caixa de som e microfone</b>O som sai pela TV ou pelo computador. Use o microfone e a caixa que você já tem.</div>
+      <div class="card"><b>Celulares dos convidados</b>Só para pedir música pelo QR Code. Eles não precisam baixar nada nem criar conta.</div>
+    </div>
+  </div></section>
+  <section class="band" style="background:var(--bg2)"><div class="wrap faq">
+    <h2>Perguntas frequentes</h2>
+    ${FAQ.map(([p, r]) => `<details><summary>${p}</summary><p>${r}</p></details>`).join('')}
+  </div></section>
+  <section class="band"><div class="wrap" style="text-align:center">
+    <h2>Pronto para soltar a voz?</h2>
+    <p class="muted">Pagamento único, acesso na hora, garantia de 7 dias.</p>
+    <a class="btn" href="#inicio" data-ir="pacotes">Escolher meu pacote</a>
+  </div></section>
+  <footer class="rodape">${REAL
+    ? `Palco Karaokê · Contato: ${esc(CONTATO)} · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.`
+    : 'Modo demonstração: pagamentos e contas são simulados e ficam só neste navegador.'}</footer>`;
   ligaTopo();
 }
 
