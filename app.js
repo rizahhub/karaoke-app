@@ -57,7 +57,8 @@ async function carregaUsuario() {
   const s = data.session;
   if (!s) { U = null; return; }
   const { data: lic } = await sb.from('licencas').select('pacote').eq('user_id', s.user.id).maybeSingle();
-  U = { id: s.user.id, email: s.user.email, pacote: lic?.pacote || null };
+  const { data: adm } = await sb.from('admins').select('user_id').eq('user_id', s.user.id).maybeSingle();
+  U = { id: s.user.id, email: s.user.email, pacote: lic?.pacote || null, admin: !!adm };
 }
 async function sair() { if (REAL) { await sb.auth.signOut(); U = null; } else ls.set('pk_sessao', null); location.hash = '#inicio'; rota(); }
 async function chama(fn, corpo) {
@@ -77,6 +78,7 @@ function rota() {
   if (h.startsWith('comprar')) return telaComprar(h.split('-')[1] || 'ouro');
   if (h === 'festa') return usuario() ? telaFesta() : (location.hash = REAL && U && !U.pacote ? '#inicio' : '#entrar');
   if (h === 'publico') return telaPublico();
+  if (h === 'painel') return REAL && U?.admin ? telaPainel() : (location.hash = '#entrar');
   return telaInicio();
 }
 window.addEventListener('hashchange', () => { if (!qs().get('sala') && !qs().get('pedido')) rota(); });
@@ -97,7 +99,7 @@ function marca() {
 function topo() {
   const u = usuario();
   return `<header class="topo">${marca()}<nav class="linha">${u
-    ? `<span class="tag cor">Pacote ${PACOTES[u.pacote].nome}</span><a class="btn" href="#festa">Abrir festa</a><button class="fant" id="sair">Sair</button>`
+    ? `${REAL && U?.admin ? '<a class="btn sec" href="#painel">Painel</a>' : ''}<span class="tag cor">Pacote ${PACOTES[u.pacote].nome}</span><a class="btn" href="#festa">Abrir festa</a><button class="fant" id="sair">Sair</button>`
     : `<a class="btn sec" href="#entrar">Entrar</a><a class="btn" href="#inicio" data-ir="pacotes">Comprar</a>`}</nav></header>`;
 }
 function ligaTopo() {
@@ -404,6 +406,55 @@ function telaEntrarDemo() {
     const c = contas(); c['teste@exemplo.com'] = { email: 'teste@exemplo.com', senha: await hash('teste'), pacote: 'diamante', desde: Date.now() };
     ls.set('pk_contas', c); ls.set('pk_sessao', 'teste@exemplo.com'); location.hash = '#festa';
   });
+}
+
+/* ---------- Painel de vendas (só administradora) ---------- */
+const brl = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dataBR = d => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+async function telaPainel() {
+  app.innerHTML = topo() + `<main class="band"><div class="wrap">
+    <h1 style="font-size:clamp(30px,4vw,44px)">Painel de vendas</h1>
+    <div id="pn"><p class="muted">Carregando vendas…</p></div>
+  </div></main><div class="modal" id="modal"><div class="card" id="modalc"></div></div>`;
+  ligaTopo();
+  const r = await chama('painel', { acao: 'listar' });
+  const el = $('#pn'); if (!el) return;
+  if (!r?.vendas) { el.innerHTML = `<p>${esc(r?.erro || 'Não foi possível carregar.')}</p>`; return; }
+  const V = r.vendas, boas = V.filter(v => v.status !== 'devolvido');
+  const hoje = new Date(), mes = v => { const d = new Date(v.pago_em || v.criado_em); return d.getMonth() === hoje.getMonth() && d.getFullYear() === hoje.getFullYear(); };
+  const soma = a => a.reduce((t, v) => t + Number(v.valor), 0);
+  const porPac = ordem.map(p => ({ p, n: boas.filter(v => v.pacote === p).length }));
+  const maxN = Math.max(1, ...porPac.map(x => x.n));
+  el.innerHTML = `
+    <div class="kpis">
+      <div class="card"><span class="muted small">Receita este mês</span><b>${brl(soma(boas.filter(mes)))}</b><span class="small muted">${boas.filter(mes).length} vendas</span></div>
+      <div class="card"><span class="muted small">Receita total</span><b>${brl(soma(boas))}</b><span class="small muted">${boas.length} vendas</span></div>
+      <div class="card"><span class="muted small">Devoluções</span><b>${V.length - boas.length}</b><span class="small muted">${brl(soma(V.filter(v => v.status === 'devolvido')))}</span></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3>Vendas por pacote</h3>
+      ${porPac.map(x => `<div class="barra"><span>${PACOTES[x.p].nome}</span><div><i style="width:${(x.n / maxN) * 100}%"></i></div><b>${x.n}</b></div>`).join('')}
+    </div>
+    <h3 style="margin-top:24px">Todas as vendas</h3>
+    <p class="muted small">A garantia é de 7 dias. "Devolver" devolve o dinheiro pelo Mercado Pago e tira o pacote do cliente.</p>
+    ${V.length ? `<table class="stack vendas"><thead><tr><th>Data</th><th>Cliente</th><th>Pacote</th><th>Valor</th><th>Situação</th><th></th></tr></thead><tbody>
+      ${V.map((v, i) => { const dias = Math.floor((Date.now() - new Date(v.pago_em || v.criado_em)) / 864e5); return `<tr>
+        <td data-l="Data">${dataBR(v.pago_em || v.criado_em)}</td><td data-l="Cliente">${esc(v.email)}</td><td data-l="Pacote">${esc(PACOTES[v.pacote]?.nome || v.pacote)}</td><td class="num" data-l="Valor">${brl(v.valor)}</td>
+        <td data-l="Situação">${v.status === 'devolvido' ? '<span class="tag">Devolvida</span>' : `<span class="tag cor">Paga</span> <span class="small muted">${dias < 7 ? `garantia: ${7 - dias} dia(s)` : 'garantia encerrada'}</span>`}</td>
+        <td data-l="">${v.status === 'devolvido' ? '' : `<button class="fant" data-dev="${i}" style="padding:6px 12px;min-height:36px;font-size:13px">Devolver</button>`}</td></tr>`; }).join('')}
+    </tbody></table>` : '<p class="muted">Nenhuma venda ainda. Quando alguém comprar, aparece aqui.</p>'}`;
+  el.querySelectorAll('[data-dev]').forEach(b => b.addEventListener('click', () => {
+    const v = V[+b.dataset.dev];
+    modal(`<h3>Devolver ${brl(v.valor)}?</h3><p>Cliente: <b>${esc(v.email)}</b> · Pacote ${esc(PACOTES[v.pacote]?.nome || '')}</p>
+      <p>O dinheiro volta para o cliente pelo Mercado Pago e o pacote dessa compra é retirado da conta dele. <b>Isso não pode ser desfeito.</b></p>
+      <div class="linha"><button id="simdev">Sim, devolver</button><button class="sec" data-fecha>Cancelar</button></div>`, m => {
+      $('#simdev', m).addEventListener('click', async e => {
+        e.target.disabled = true; e.target.textContent = 'Devolvendo…';
+        const res = await chama('painel', { acao: 'devolver', pedido: v.id });
+        fechaModal();
+        if (res?.ok) { aviso('Devolução feita.'); telaPainel(); } else aviso(res?.erro || 'Não deu certo.');
+      });
+    });
+  }));
 }
 
 /* ---------- QR ---------- */

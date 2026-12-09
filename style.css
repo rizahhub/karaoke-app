@@ -123,3 +123,17 @@ label{display:block;font-weight:700;margin:14px 0 6px}
 .faq summary{cursor:pointer;font-weight:800;padding:16px 0;min-height:44px;list-style-position:outside}
 .faq details p{color:var(--muted);margin:0;padding-bottom:16px}
 @media(max-width:600px){.garantia{grid-template-columns:minmax(0,1fr);justify-items:start}}
+
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.kpis .card{display:flex;flex-direction:column;gap:2px}
+.kpis b{font-family:"Baloo 2";font-size:clamp(26px,3.4vw,38px);line-height:1.1;white-space:nowrap}
+.barra{display:grid;grid-template-columns:90px minmax(0,1fr) 40px;gap:10px;align-items:center;margin:8px 0}
+.barra div{background:var(--bg3);border-radius:999px;height:14px;overflow:hidden}
+.barra i{display:block;height:100%;background:var(--cor);border-radius:999px}
+.barra b{text-align:right}
+table.vendas{width:100%;border-collapse:collapse;margin-top:8px}
+.vendas th,.vendas td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--bg3);vertical-align:middle}
+.vendas th{font-size:13px;color:var(--muted)}
+.vendas td.num{text-align:right;white-space:nowrap}
+@media(max-width:600px){.kpis{grid-template-columns:minmax(0,1fr)}.vendas td.num{text-align:start}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--bg3)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--muted);font-size:13px}.stack td:empty{display:none}}
