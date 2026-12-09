@@ -311,7 +311,13 @@ function telaNovaSenha() {
   $('#f').addEventListener('submit', async e => {
     e.preventDefault();
     const { error } = await sb.auth.updateUser({ password: $('#se').value });
-    if (error) { aviso('O link expirou. Peça outro em "Esqueci minha senha".'); return; }
+    if (error) {
+      const m = error.code === 'same_password' ? 'Essa já é a sua senha atual. Escolha uma diferente, ou só clique em Entrar com ela.'
+        : error.code === 'weak_password' ? 'Senha muito fraca. Use pelo menos 6 caracteres.'
+        : /session/i.test(error.message || '') ? 'O link expirou. Peça outro em "Esqueci minha senha".'
+        : 'Não deu para salvar a senha. Tente de novo.';
+      aviso(m); return;
+    }
     await carregaUsuario(); aviso('Senha salva!'); location.hash = '#festa';
   });
 }
