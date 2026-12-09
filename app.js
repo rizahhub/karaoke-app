@@ -1,0 +1,561 @@
+/* Palco Karaokê — protótipo. Tudo roda no navegador.
+   Contas e pagamentos são SIMULADOS (guardados só neste navegador).
+   Pedidos pelo celular usam PeerJS (conexão direta entre aparelhos). */
+{
+const $ = (s, el = document) => el.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app = $('#app');
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+function aviso(msg) { const a = $('#aviso'); a.textContent = msg; a.classList.add('on'); clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('on'), 3200); }
+const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+
+/* ---------- Pacotes ---------- */
+const RECURSOS = {
+  busca: 'Busca de karaokês no YouTube',
+  fila: 'Fila de músicas',
+  qr: 'Pedidos pelo celular via QR Code',
+  nota: 'Nota no fim de cada música',
+  publico: 'Tela do público (2ª TV)',
+  marca: 'Seu logo e suas cores',
+  foto: 'Foto do cantor na tela',
+  ranking: 'Ranking de notas da noite',
+  limite: 'Limite de músicas por pessoa',
+  torneio: 'Modo torneio com pódio',
+  maisCantadas: 'Ranking das mais cantadas',
+  resumo: 'Resumo da festa'
+};
+const PACOTES = {
+  prata:    { nome: 'Prata',    preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
+  ouro:     { nome: 'Ouro',     preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
+  diamante: { nome: 'Diamante', preco: 77, recursos: Object.keys(RECURSOS) }
+};
+const ordem = ['prata','ouro','diamante'];
+const pacoteMin = r => ordem.find(p => PACOTES[p].recursos.includes(r));
+
+/* ---------- Contas (simuladas) ---------- */
+async function hash(s) {
+  try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2,'0')).join(''); }
+  catch { return 'x' + s.length + s; }
+}
+const contas = () => ls.get('pk_contas', {});
+const usuario = () => { const e = ls.get('pk_sessao', null); return e ? contas()[e] : null; };
+const tem = r => { const u = usuario(); return !!u && PACOTES[u.pacote].recursos.includes(r); };
+function sair() { ls.set('pk_sessao', null); location.hash = '#inicio'; }
+
+/* ---------- Roteamento ---------- */
+const params = new URLSearchParams(location.search);
+function rota() {
+  if (params.get('sala')) return telaCelular(params.get('sala'));
+  const h = location.hash.slice(1) || 'inicio';
+  if (h === 'entrar') return telaEntrar();
+  if (h.startsWith('comprar')) return telaComprar(h.split('-')[1] || 'ouro');
+  if (h === 'festa') return usuario() ? telaFesta() : (location.hash = '#entrar');
+  if (h === 'publico') return telaPublico();
+  return telaInicio();
+}
+window.addEventListener('hashchange', () => { if (!params.get('sala')) rota(); });
+
+/* ---------- Marca ---------- */
+const cfg = () => ls.get('pk_cfg', { nomeFesta: '', cor: '#ff5a5f', logo: '', chave: '', limite: 0 });
+function aplicaMarca() {
+  const c = cfg();
+  document.documentElement.style.setProperty('--cor', (tem('marca') && c.cor) || '#ff5a5f');
+}
+const mic = `<svg class="mic" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="var(--cor)"/><rect x="15" y="8" width="10" height="16" rx="5" fill="#fff"/><path d="M11 20a9 9 0 0 0 18 0M20 29v5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+function marca() {
+  const c = cfg();
+  if (tem('marca') && c.logo) return `<a class="marca" href="#inicio"><img src="${esc(c.logo)}" alt="">${esc(c.nomeFesta || 'Palco Karaokê')}</a>`;
+  return `<a class="marca" href="#inicio">${mic}${esc((tem('marca') && c.nomeFesta) || 'Palco Karaokê')}</a>`;
+}
+function topo() {
+  const u = usuario();
+  return `<header class="topo">${marca()}<nav class="linha">${u
+    ? `<span class="tag cor">Pacote ${PACOTES[u.pacote].nome}</span><a class="btn" href="#festa">Abrir festa</a><button class="fant" id="sair">Sair</button>`
+    : `<a class="btn sec" href="#entrar">Entrar</a><a class="btn" href="#inicio" data-ir="pacotes">Comprar</a>`}</nav></header>`;
+}
+function ligaTopo() {
+  $('#sair')?.addEventListener('click', sair);
+  document.querySelectorAll('[data-ir]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); if (location.hash !== '#inicio' && location.hash) { location.hash = '#inicio'; setTimeout(() => $('#' + a.dataset.ir)?.scrollIntoView({behavior:'smooth'}), 50); } else $('#' + a.dataset.ir)?.scrollIntoView({behavior:'smooth'}); }));
+}
+
+/* ---------- Vitrine ---------- */
+function telaInicio() {
+  aplicaMarca();
+  const luzes = [0,1,2,3,4].map(i => `<g class="luz" style="animation-delay:${-i*1.3}s"><polygon points="${60+i*70},0 ${30+i*70},260 ${110+i*70},260" fill="#ffd23f" opacity=".09"/></g>`).join('');
+  app.innerHTML = topo() + `
+  <section class="band"><div class="wrap hero">
+    <div>
+      <h1>Sua festa vira um show de karaokê</h1>
+      <p class="lead">Abra no navegador da TV, do computador ou do celular. Os convidados leem o QR Code e pedem a música pelo próprio celular. Sem instalar nada.</p>
+      <div class="linha"><a class="btn" href="#inicio" data-ir="pacotes">Ver pacotes</a><a class="btn sec" href="#entrar">Já comprei</a></div>
+    </div>
+    <div class="palco" aria-hidden="true"><svg viewBox="0 0 400 275" preserveAspectRatio="xMidYMid slice">
+      ${luzes}
+      <ellipse cx="200" cy="258" rx="190" ry="22" fill="#000" opacity=".5"/>
+      <rect x="0" y="240" width="400" height="35" fill="#2e2438"/>
+      <rect x="0" y="240" width="400" height="3" fill="#ffd23f" opacity=".5"/>
+      <rect x="90" y="60" width="220" height="130" rx="10" fill="#0d0a10" stroke="#3a2f45" stroke-width="4"/>
+      <text x="200" y="118" text-anchor="middle" font-family="Baloo 2" font-size="20" font-weight="800" fill="#fff">♪ Agora: Ana</text>
+      <text x="200" y="150" text-anchor="middle" font-family="Baloo 2" font-size="40" font-weight="800" fill="#ffd23f">97</text>
+      <rect x="196" y="190" width="8" height="50" fill="#3a2f45"/>
+      <g transform="translate(320 150)"><rect x="0" y="0" width="56" height="96" rx="10" fill="#f6f0f7"/><rect x="6" y="10" width="44" height="72" rx="4" fill="#17121c"/><rect x="14" y="22" width="28" height="28" fill="#fff"/><rect x="18" y="26" width="8" height="8" fill="#17121c"/><rect x="30" y="38" width="8" height="8" fill="#17121c"/><rect x="14" y="58" width="28" height="8" rx="4" fill="var(--cor)"/></g>
+      <g transform="translate(40 168)"><rect x="8" y="0" width="14" height="26" rx="7" fill="#f6f0f7"/><rect x="13" y="26" width="4" height="46" fill="#b9adc2"/></g>
+    </svg></div>
+  </div></section>
+  <section class="band" style="background:var(--bg2)"><div class="wrap">
+    <h2>Como funciona</h2>
+    <div class="passos">
+      <div class="card" style="background:var(--bg)"><b>1. Abra na TV</b>Entre com sua conta no navegador da TV ou do computador ligado nela.</div>
+      <div class="card" style="background:var(--bg)"><b>2. Convidados pedem</b>Cada um aponta a câmera do celular para o QR Code e escolhe a música.</div>
+      <div class="card" style="background:var(--bg)"><b>3. Soltem a voz</b>A fila anda sozinha, com nota no fim e ranking da noite.</div>
+    </div>
+  </div></section>
+  <section class="band" id="pacotes"><div class="wrap">
+    <h2>Pacotes</h2>
+    <p class="muted">Pagamento único. As músicas vêm do YouTube; o programa não vende músicas.</p>
+    <div class="pacotes">${ordem.map((p, i) => {
+      const k = PACOTES[p], ant = i ? PACOTES[ordem[i-1]].recursos : [];
+      return `<div class="pacote ${p === 'ouro' ? 'destaque' : ''}">
+        ${p === 'ouro' ? '<span class="tag cor" style="align-self:flex-start">Mais vendido</span>' : ''}
+        <h3>${k.nome}</h3><div class="preco">R$ ${k.preco}</div>
+        <ul>${i ? `<li>Tudo do ${PACOTES[ordem[i-1]].nome}</li>` : ''}${k.recursos.filter(r => !ant.includes(r)).map(r => `<li class="${i ? 'novo' : ''}">${RECURSOS[r]}</li>`).join('')}</ul>
+        <a class="btn ${p === 'ouro' ? '' : 'sec'}" href="#comprar-${p}">Comprar ${k.nome}</a></div>`;
+    }).join('')}</div>
+  </div></section>
+  <footer class="rodape">Protótipo para testes. Pagamentos e contas são simulados e ficam guardados só neste navegador.</footer>`;
+  ligaTopo();
+}
+
+/* ---------- Compra (simulada) ---------- */
+function telaComprar(p) {
+  if (!PACOTES[p]) p = 'ouro';
+  const k = PACOTES[p], u = usuario();
+  app.innerHTML = topo() + `<section class="band"><div class="form card">
+    <h2>Pacote ${k.nome} — R$ ${k.preco}</h2>
+    <p class="simulado">Pagamento simulado: nenhum dinheiro é cobrado neste protótipo.</p>
+    <form id="f">
+      ${u ? `<p>Você está entrando como <b>${esc(u.email)}</b>. A compra vai mudar seu pacote para ${k.nome}.</p>` : `
+      <label for="em">Seu e-mail</label><input id="em" type="email" required autocomplete="email">
+      <label for="se">Crie uma senha</label><input id="se" type="password" minlength="4" required autocomplete="new-password">`}
+      <label for="fp">Forma de pagamento</label>
+      <select id="fp"><option>Pix</option><option>Cartão de crédito</option></select>
+      <p style="margin-top:18px"><button type="submit">Continuar para o pagamento</button></p>
+    </form>
+    <div id="pg" hidden>
+      <p>Escaneie o código Pix abaixo no app do seu banco.</p>
+      <div class="pix" id="pixqr"></div>
+      <p class="simulado" style="text-align:center">Código de exemplo, não paga nada.</p>
+      <button id="ok" style="width:100%">Simular pagamento aprovado</button>
+    </div>
+  </div></section>`;
+  ligaTopo();
+  let dados;
+  $('#f').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!u) {
+      const email = $('#em').value.trim().toLowerCase();
+      if (contas()[email]) { aviso('Esse e-mail já tem conta. Use "Entrar".'); return; }
+      dados = { email, senha: await hash($('#se').value) };
+    } else dados = { email: u.email, senha: u.senha };
+    $('#f').hidden = true; $('#pg').hidden = false;
+    $('#pixqr').innerHTML = qrImg('PIX-SIMULADO-' + p + '-' + Date.now());
+  });
+  $('#ok').addEventListener('click', () => {
+    const c = contas(); c[dados.email] = { ...c[dados.email], ...dados, pacote: p, desde: Date.now() };
+    ls.set('pk_contas', c); ls.set('pk_sessao', dados.email);
+    aviso('Pagamento aprovado! Seu acesso está liberado.');
+    location.hash = '#festa';
+  });
+}
+
+/* ---------- Entrar ---------- */
+function telaEntrar() {
+  app.innerHTML = topo() + `<section class="band"><div class="form card">
+    <h2>Entrar</h2>
+    <form id="f">
+      <label for="em">E-mail</label><input id="em" type="email" required autocomplete="email">
+      <label for="se">Senha</label><input id="se" type="password" required autocomplete="current-password">
+      <p style="margin-top:18px"><button type="submit">Entrar</button></p>
+    </form>
+    <p class="muted small">Ainda não tem conta? <a href="#inicio" data-ir="pacotes">Escolha um pacote</a>.</p>
+    <p class="simulado">Para testar rápido: <button class="sec" id="demo" type="button" style="padding:6px 14px;min-height:36px">Entrar como teste (Diamante)</button></p>
+  </div></section>`;
+  ligaTopo();
+  $('#f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const email = $('#em').value.trim().toLowerCase(), c = contas()[email];
+    if (!c || c.senha !== await hash($('#se').value)) { aviso('E-mail ou senha incorretos.'); return; }
+    ls.set('pk_sessao', email); location.hash = '#festa';
+  });
+  $('#demo').addEventListener('click', async () => {
+    const c = contas(); c['teste@exemplo.com'] = { email: 'teste@exemplo.com', senha: await hash('teste'), pacote: 'diamante', desde: Date.now() };
+    ls.set('pk_contas', c); ls.set('pk_sessao', 'teste@exemplo.com'); location.hash = '#festa';
+  });
+}
+
+/* ---------- QR ---------- */
+function qrImg(texto) {
+  try { const q = qrcode(0, 'M'); q.addData(texto); q.make(); return q.createImgTag(6, 8, 'QR Code'); }
+  catch { return '<p style="color:#000;font-size:13px">QR indisponível</p>'; }
+}
+
+/* ---------- YouTube ---------- */
+function idDoLink(s) {
+  const m = String(s).match(/(?:youtu\.be\/|v=|embed\/|shorts\/|live\/)([\w-]{11})/) || String(s).trim().match(/^([\w-]{11})$/);
+  return m ? m[1] : null;
+}
+async function buscarYT(q) {
+  const chave = cfg().chave;
+  if (!chave) return { semChave: true };
+  const u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=12&q=' + encodeURIComponent(q + ' karaoke') + '&key=' + encodeURIComponent(chave);
+  try {
+    const r = await fetch(u), j = await r.json();
+    if (j.error) return { erro: j.error.message };
+    return { itens: j.items.map(i => ({ id: i.id.videoId, titulo: decode(i.snippet.title), canal: decode(i.snippet.channelTitle) })) };
+  } catch { return { erro: 'Sem conexão com o YouTube.' }; }
+}
+async function tituloDe(id) {
+  try { const r = await fetch('https://noembed.com/embed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)); const j = await r.json(); return j.title || 'Música do YouTube'; }
+  catch { return 'Música do YouTube'; }
+}
+const thumb = id => `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`;
+let ytPronto = null;
+function carregaYT() {
+  if (ytPronto) return ytPronto;
+  ytPronto = new Promise(res => { window.onYouTubeIframeAPIReady = res; const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s); });
+  return ytPronto;
+}
+
+/* ---------- Estado da festa ---------- */
+const festaVazia = () => ({ fila: [], tocando: null, historico: [], inicio: Date.now(), torneio: false });
+let F = ls.get('pk_festa', null) || festaVazia();
+const salva = () => { ls.set('pk_festa', F); transmite(); };
+const canal = ('BroadcastChannel' in window) ? new BroadcastChannel('pk_publico') : null;
+let conexoes = [];
+function resumoEstado() {
+  return { tocando: F.tocando && { titulo: F.tocando.titulo, cantor: F.tocando.cantor }, fila: F.fila.slice(0, 8).map(m => ({ titulo: m.titulo, cantor: m.cantor })) };
+}
+function transmite() {
+  const est = resumoEstado();
+  canal?.postMessage({ t: 'estado', est, F, cfg: cfg(), sala: salaId(), foto: tem('foto') });
+  conexoes.forEach(c => { try { c.open && c.send({ t: 'estado', est }); } catch {} });
+}
+function salaId() {
+  let s = ls.get('pk_sala', null);
+  if (!s) { s = 'palcokaraoke-' + Math.random().toString(36).slice(2, 10); ls.set('pk_sala', s); }
+  return s;
+}
+const linkCelular = () => location.origin + location.pathname + '?sala=' + encodeURIComponent(salaId());
+
+function adicionaPedido(p) {
+  const c = cfg();
+  if (tem('limite') && c.limite > 0 && p.cantor) {
+    const n = F.fila.filter(m => m.cantor.toLowerCase() === p.cantor.toLowerCase()).length;
+    if (n >= c.limite) return { erro: `Limite de ${c.limite} música(s) por pessoa na fila.` };
+  }
+  F.fila.push({ id: p.id, titulo: String(p.titulo).slice(0, 140), cantor: String(p.cantor || 'Convidado').slice(0, 40), foto: tem('foto') && typeof p.foto === 'string' && p.foto.startsWith('data:image/') ? p.foto : '', uid: Math.random().toString(36).slice(2) });
+  salva(); desenhaFila();
+  if (!F.tocando) proxima();
+  return { posicao: F.fila.length };
+}
+
+/* ---------- Conexão com celulares (PeerJS) ---------- */
+let peer = null;
+function abreSala(tentativa = 0) {
+  if (!tem('qr') || peer || typeof Peer === 'undefined') { if (typeof Peer === 'undefined') statusSala('Pedidos pelo celular indisponíveis (sem conexão).'); return; }
+  peer = new Peer(salaId());
+  peer.on('open', () => statusSala('Pronto para receber pedidos', true));
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id' && tentativa < 2) { peer.destroy(); peer = null; ls.set('pk_sala', null); desenhaConvite(); abreSala(tentativa + 1); }
+    else statusSala('Pedidos pelo celular com problema: ' + e.type);
+  });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
+  peer.on('connection', c => {
+    conexoes.push(c);
+    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto') }));
+    c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
+    c.on('data', async d => {
+      if (!d || typeof d !== 'object') return;
+      if (d.t === 'busca') c.send({ t: 'resultados', q: d.q, ...(await buscarYT(String(d.q).slice(0, 100))) });
+      if (d.t === 'pedido') {
+        const id = idDoLink(d.id); if (!id) return c.send({ t: 'erro', msg: 'Link inválido.' });
+        const r = adicionaPedido({ ...d, id, titulo: d.titulo || await tituloDe(id) });
+        c.send(r.erro ? { t: 'erro', msg: r.erro } : { t: 'ok', posicao: r.posicao });
+        if (!r.erro) aviso(`${d.cantor || 'Convidado'} pediu uma música`);
+      }
+    });
+  });
+}
+function statusSala(txt, ok) { const s = $('#statusSala'); if (s) { s.textContent = txt; s.style.color = ok ? 'var(--ok)' : 'var(--sol)'; } }
+
+/* ---------- Tela da festa (TV) ---------- */
+let player = null, abaAtual = 'buscar';
+function telaFesta() {
+  aplicaMarca();
+  const u = usuario();
+  app.innerHTML = topo() + `<main class="festa">
+    <section>
+      <div class="tela">
+        <div class="vazio" id="vazio"><div><h2>A fila está vazia</h2><p class="muted">Busque uma música ou peça pelo celular.</p></div></div>
+        <div id="player"></div>
+        <div class="overlay" id="ov"></div>
+      </div>
+      <div class="agora"><div class="titulo" id="agora">Nada tocando</div>
+        <div class="linha"><button class="sec" id="pular">Pular</button><button id="fim">Terminar e dar nota</button><button class="sec" id="cheia" title="Tela cheia">Tela cheia</button></div></div>
+      <div class="card" style="margin-top:16px">
+        <div class="abas" role="toolbar">${[['buscar','Buscar música'],['ranking','Ranking'],['torneio','Torneio'],['resumo','Resumo'],['ajustes','Ajustes']].map(([k,n]) => `<button data-aba="${k}" aria-pressed="${k===abaAtual}">${n}</button>`).join('')}</div>
+        <div id="aba" style="margin-top:14px"></div>
+      </div>
+    </section>
+    <aside class="lado">
+      ${tem('qr') ? `<div class="card convite" id="convite"></div>` : ''}
+      <div class="card"><div class="linha" style="justify-content:space-between"><h3 style="margin:0">Fila</h3><span class="tag" id="qtd"></span></div><ul class="fila" id="fila" style="margin-top:10px"></ul></div>
+      ${tem('publico') ? `<button class="sec" id="abrePub">Abrir tela do público (2ª TV)</button>` : bloqueio('publico')}
+      <p class="muted small">Pacote ${PACOTES[u.pacote].nome} · ${esc(u.email)}</p>
+    </aside>
+  </main><div class="modal" id="modal"><div class="card" id="modalc"></div></div>`;
+  ligaTopo();
+  document.querySelectorAll('[data-aba]').forEach(b => b.addEventListener('click', () => { abaAtual = b.dataset.aba; document.querySelectorAll('[data-aba]').forEach(x => x.setAttribute('aria-pressed', x === b)); desenhaAba(); }));
+  $('#pular').addEventListener('click', () => proxima());
+  $('#fim').addEventListener('click', () => F.tocando && terminou());
+  $('#cheia').addEventListener('click', () => { const t = $('.tela'); (t.requestFullscreen || t.webkitRequestFullscreen)?.call(t)?.catch?.(() => {}); });
+  $('#abrePub')?.addEventListener('click', () => { const w = window.open(location.pathname + '#publico', 'publico'); if (!w) aviso('Libere janelas pop-up para abrir a 2ª tela.'); setTimeout(transmite, 1500); });
+  desenhaConvite(); desenhaFila(); desenhaAba(); abreSala();
+  carregaYT().then(() => {
+    player = new YT.Player('player', { width: '100%', height: '100%', playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
+      events: { onStateChange: e => { if (e.data === YT.PlayerState.ENDED) terminou(); },
+                onError: () => { aviso('Esse vídeo não pode tocar fora do YouTube. Pulando…'); setTimeout(proxima, 1500); },
+                onReady: () => { if (F.tocando) toca(F.tocando); else if (F.fila.length) proxima(); } } });
+  });
+}
+function bloqueio(r) {
+  const p = pacoteMin(r);
+  return `<div class="bloqueado"><b>${RECURSOS[r]}</b><br>Disponível no pacote ${PACOTES[p].nome}. <a href="#comprar-${p}">Fazer upgrade</a></div>`;
+}
+function desenhaConvite() {
+  const el = $('#convite'); if (!el) return;
+  el.innerHTML = `<div class="qr">${qrImg(linkCelular())}</div><div><b>Peça sua música!</b><span class="muted small">Aponte a câmera do celular para o código.</span><br><span class="small" id="statusSala">Conectando…</span><br><button class="sec" id="copiaLink" style="margin-top:6px;padding:6px 12px;min-height:36px;font-size:13px">Copiar link</button></div>`;
+  $('#copiaLink').addEventListener('click', () => navigator.clipboard?.writeText(linkCelular()).then(() => aviso('Link copiado'), () => aviso(linkCelular())));
+  if (peer?.open) statusSala('Pronto para receber pedidos', true);
+}
+function desenhaFila() {
+  const ul = $('#fila'); if (!ul) return;
+  $('#qtd').textContent = F.fila.length + (F.fila.length === 1 ? ' música' : ' músicas');
+  ul.innerHTML = F.fila.length ? F.fila.map((m, i) => `<li><img class="th" src="${thumb(m.id)}" alt=""><div class="info"><b>${esc(m.cantor)}</b>${esc(m.titulo)}</div>
+    <button class="sec" data-sobe="${i}" aria-label="Subir" ${i ? '' : 'disabled'}>↑</button><button class="sec" data-tira="${i}" aria-label="Remover">✕</button></li>`).join('')
+    : '<li class="muted small" style="background:none">Ninguém na fila ainda.</li>';
+  ul.querySelectorAll('[data-sobe]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.sobe; [F.fila[i-1], F.fila[i]] = [F.fila[i], F.fila[i-1]]; salva(); desenhaFila(); }));
+  ul.querySelectorAll('[data-tira]').forEach(b => b.addEventListener('click', () => { F.fila.splice(+b.dataset.tira, 1); salva(); desenhaFila(); }));
+  const ag = $('#agora'); if (ag) ag.textContent = F.tocando ? `♪ ${F.tocando.cantor}: ${F.tocando.titulo}` : 'Nada tocando';
+}
+function toca(m) {
+  F.tocando = m; salva(); desenhaFila();
+  $('#vazio').style.display = 'none';
+  const ov = $('#ov');
+  if (tem('foto') && m.foto) { ov.innerHTML = `<div><img class="cantor-foto" src="${esc(m.foto)}" alt=""><h2>${esc(m.cantor)}</h2><p>${esc(m.titulo)}</p></div>`; ov.classList.add('on'); setTimeout(() => ov.classList.remove('on'), 4000); }
+  player?.loadVideoById?.(m.id);
+}
+function proxima() {
+  const m = F.fila.shift();
+  if (m) toca(m);
+  else { F.tocando = null; salva(); desenhaFila(); player?.stopVideo?.(); const v = $('#vazio'); if (v) v.style.display = ''; }
+}
+function terminou() {
+  const m = F.tocando; if (!m) return;
+  if (!tem('nota')) { F.historico.push({ ...m, nota: null, foto: '', quando: Date.now() }); return proxima(); }
+  /* Nota de animação: no protótipo é sorteada (não mede a voz). */
+  const nota = Math.round(70 + Math.random() * 30 - Math.random() * 10);
+  F.historico.push({ id: m.id, titulo: m.titulo, cantor: m.cantor, nota, torneio: F.torneio, quando: Date.now() });
+  F.tocando = null; salva();
+  player?.stopVideo?.();
+  const ov = $('#ov');
+  ov.innerHTML = `<div>${tem('foto') && m.foto ? `<img class="cantor-foto" src="${esc(m.foto)}" alt="">` : ''}<p style="font-size:22px;margin:0">${esc(m.cantor)}</p><div class="nota">${nota}</div><p>${nota >= 95 ? 'Arrasou!' : nota >= 85 ? 'Mandou muito bem!' : 'Valeu pela coragem!'}</p></div>`;
+  ov.classList.add('on');
+  canal?.postMessage({ t: 'nota', cantor: m.cantor, nota });
+  setTimeout(() => { ov.classList.remove('on'); proxima(); desenhaAba(); }, 6000);
+}
+
+function ranking(lista) {
+  const por = {};
+  lista.filter(h => h.nota != null).forEach(h => { const k = h.cantor; por[k] = por[k] || { cantor: k, total: 0, n: 0, melhor: 0 }; por[k].total += h.nota; por[k].n++; por[k].melhor = Math.max(por[k].melhor, h.nota); });
+  return Object.values(por).map(r => ({ ...r, media: Math.round(r.total / r.n) })).sort((a, b) => b.media - a.media || b.melhor - a.melhor);
+}
+function desenhaAba() {
+  const el = $('#aba'); if (!el) return;
+  if (abaAtual === 'buscar') {
+    el.innerHTML = `<form id="fb" class="linha"><input id="q" placeholder="Nome da música ou cantor, ou cole um link do YouTube" style="flex:1 1 260px"><input id="cantor" placeholder="Quem vai cantar" style="flex:0 1 200px"><button>Buscar</button></form><div id="res"></div>`;
+    $('#fb').addEventListener('submit', async e => {
+      e.preventDefault();
+      const q = $('#q').value.trim(), cantor = $('#cantor').value.trim() || 'Convidado', res = $('#res'); if (!q) return;
+      const id = idDoLink(q);
+      if (id && q.length > 11) { adicionaPedido({ id, cantor, titulo: await tituloDe(id) }); aviso('Adicionada à fila'); $('#q').value = ''; return; }
+      res.innerHTML = '<p class="muted">Buscando…</p>';
+      const r = await buscarYT(q);
+      if (r.semChave) { res.innerHTML = `<p class="muted" style="margin-top:12px">A busca automática precisa da chave do YouTube (aba Ajustes). Enquanto isso: <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' karaoke')}" target="_blank" rel="noopener">abra a busca no YouTube</a>, copie o link do vídeo e cole aqui.</p>`; return; }
+      if (r.erro) { res.innerHTML = `<p class="muted">${esc(r.erro)}</p>`; return; }
+      res.innerHTML = `<div class="resultados">${r.itens.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}<br><span class="muted small">${esc(v.canal)}</span></div><button data-i="${i}">Pôr na fila</button></div>`).join('')}</div>`;
+      res.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = r.itens[+b.dataset.i]; adicionaPedido({ id: v.id, titulo: v.titulo, cantor }); aviso('Adicionada à fila'); b.disabled = true; b.textContent = 'Na fila'; }));
+    });
+  } else if (abaAtual === 'ranking') {
+    if (!tem('ranking')) { el.innerHTML = bloqueio('ranking') + (tem('maisCantadas') ? '' : '<div style="height:10px"></div>' + bloqueio('maisCantadas')); return; }
+    const rk = ranking(F.historico);
+    const cont = {}; F.historico.forEach(h => { cont[h.id] = cont[h.id] || { titulo: h.titulo, n: 0 }; cont[h.id].n++; });
+    const mais = Object.values(cont).sort((a, b) => b.n - a.n).slice(0, 10);
+    el.innerHTML = `<h3>Melhores notas da noite</h3>${rk.length ? `<ol class="rank">${rk.map(r => `<li><span>${esc(r.cantor)} <span class="muted small">(${r.n}x)</span></span><span>${r.media}</span></li>`).join('')}</ol>` : '<p class="muted">Ninguém cantou ainda.</p>'}
+      <h3 style="margin-top:18px">Mais cantadas</h3>${tem('maisCantadas') ? (mais.length ? `<ol class="rank">${mais.map(m => `<li><span>${esc(m.titulo)}</span><span>${m.n}x</span></li>`).join('')}</ol>` : '<p class="muted">Nada ainda.</p>') : bloqueio('maisCantadas')}`;
+  } else if (abaAtual === 'torneio') {
+    if (!tem('torneio')) { el.innerHTML = bloqueio('torneio'); return; }
+    const rk = ranking(F.historico.filter(h => h.torneio));
+    el.innerHTML = `<p>${F.torneio ? '<b>Torneio em andamento.</b> Só as músicas cantadas a partir de agora contam.' : 'Comece um torneio: as notas das próximas músicas valem para o pódio.'}</p>
+      <div class="linha"><button id="tg">${F.torneio ? 'Encerrar e mostrar pódio' : 'Começar torneio'}</button></div>
+      ${rk.length ? `<ol class="rank" style="margin-top:12px">${rk.map(r => `<li><span>${esc(r.cantor)}</span><span>${r.media}</span></li>`).join('')}</ol>` : ''}`;
+    $('#tg').addEventListener('click', () => {
+      if (!F.torneio) { F.historico.forEach(h => h.torneio = false); F.torneio = true; salva(); aviso('Torneio começou!'); return desenhaAba(); }
+      F.torneio = false; salva(); desenhaAba();
+      const t = rk.slice(0, 3);
+      modal(`<h2>Pódio do torneio</h2>${t.length ? `<div class="podio">${[1,0,2].filter(i => t[i]).map(i => `<div class="p${i+1}"><span class="pos">${i+1}º</span>${esc(t[i].cantor)}<span>${t[i].media}</span></div>`).join('')}</div>` : '<p>Ninguém cantou no torneio.</p>'}`);
+      canal?.postMessage({ t: 'podio', top: t });
+    });
+  } else if (abaAtual === 'resumo') {
+    if (!tem('resumo')) { el.innerHTML = bloqueio('resumo'); return; }
+    const h = F.historico, rk = ranking(h), cantores = new Set(h.map(x => x.cantor)).size;
+    const min = Math.round((Date.now() - F.inicio) / 60000);
+    const top = h.filter(x => x.nota != null).sort((a, b) => b.nota - a.nota)[0];
+    el.innerHTML = `<div class="rank" style="display:grid;gap:6px">
+      <li><span>Músicas cantadas</span><span>${h.length}</span></li><li><span>Cantores</span><span>${cantores}</span></li>
+      <li><span>Tempo de festa</span><span>${Math.floor(min/60)}h ${min%60}min</span></li>
+      <li><span>Maior nota</span><span>${top ? esc(top.cantor) + ' · ' + top.nota : '—'}</span></li>
+      <li><span>Destaque da noite</span><span>${rk[0] ? esc(rk[0].cantor) : '—'}</span></li></div>
+      <div class="linha" style="margin-top:14px"><button class="sec" id="copiaRes">Copiar resumo</button><button class="fant" id="nova">Começar nova festa</button></div>`;
+    $('#copiaRes').addEventListener('click', () => navigator.clipboard?.writeText(`Resumo da festa: ${h.length} músicas, ${cantores} cantores. Destaque: ${rk[0]?.cantor || '—'}. Maior nota: ${top ? top.cantor + ' (' + top.nota + ')' : '—'}.`).then(() => aviso('Resumo copiado')));
+    $('#nova').addEventListener('click', () => modal(`<h3>Começar nova festa?</h3><p>A fila, as notas e o resumo atuais serão apagados.</p><div class="linha"><button id="sim">Sim, começar</button><button class="sec" data-fecha>Cancelar</button></div>`, m => $('#sim', m).addEventListener('click', () => { F = festaVazia(); salva(); fechaModal(); telaFesta(); })));
+  } else if (abaAtual === 'ajustes') {
+    const c = cfg();
+    el.innerHTML = `<form id="fa">
+      <label for="ch">Chave da API do YouTube (para a busca automática)</label>
+      <input id="ch" value="${esc(c.chave)}" placeholder="Cole a chave aqui" autocomplete="off">
+      <p class="muted small">No produto final a busca vai funcionar sozinha, sem o cliente precisar disso.</p>
+      ${tem('marca') ? `<label for="nf">Nome da festa ou da sua marca</label><input id="nf" value="${esc(c.nomeFesta)}" placeholder="Ex.: Karaokê da Ana">
+      <label for="cr">Cor principal</label><input id="cr" type="color" value="${esc(c.cor)}" style="max-width:120px;padding:4px">
+      <label for="lg">Logo (imagem)</label><input id="lg" type="file" accept="image/*">` : bloqueio('marca')}
+      ${tem('limite') ? `<label for="lm">Máximo de músicas por pessoa na fila (0 = sem limite)</label><input id="lm" type="number" min="0" max="20" value="${+c.limite || 0}" style="max-width:120px">` : '<div style="height:10px"></div>' + bloqueio('limite')}
+      <p style="margin-top:16px"><button>Salvar ajustes</button></p></form>`;
+    $('#fa').addEventListener('submit', async e => {
+      e.preventDefault();
+      const n = { ...c, chave: $('#ch').value.trim() };
+      if (tem('marca')) { n.nomeFesta = $('#nf').value.trim(); n.cor = $('#cr').value; const f = $('#lg').files[0]; if (f) n.logo = await reduz(f, 200); }
+      if (tem('limite')) n.limite = Math.max(0, Math.min(20, +$('#lm').value || 0));
+      ls.set('pk_cfg', n); aviso('Ajustes salvos'); telaFesta(); transmite();
+    });
+  }
+}
+function modal(html, liga) {
+  const m = $('#modal'), c = $('#modalc');
+  c.innerHTML = html + (html.includes('data-fecha') ? '' : '<p style="margin-top:16px"><button class="sec" data-fecha>Fechar</button></p>');
+  m.classList.add('on');
+  c.querySelectorAll('[data-fecha]').forEach(b => b.addEventListener('click', fechaModal));
+  liga?.(c);
+}
+function fechaModal() { $('#modal')?.classList.remove('on'); }
+
+function reduz(arquivo, lado) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(arquivo);
+    img.onload = () => { const k = Math.min(1, lado / Math.max(img.width, img.height)), cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); res(cv.toDataURL('image/jpeg', .8)); };
+    img.onerror = rej; img.src = url;
+  });
+}
+
+/* ---------- Tela do público (2ª TV) ---------- */
+function telaPublico() {
+  app.innerHTML = `<main class="publico"><div><p class="muted" id="pnome"></p><p class="muted">Cantando agora</p><h1 id="pag">Aguardando…</h1><p id="ptit" style="font-size:clamp(18px,2.4vw,34px)"></p>
+    <h3 style="margin-top:4vh">Próximos</h3><ol class="prox" id="pprox"></ol></div>
+    <div style="text-align:center"><div class="qr" id="pqr" style="margin:0 auto"></div><h2 style="margin-top:16px">Peça sua música!</h2><p class="muted">Aponte a câmera do celular</p></div></main>
+    <div class="modal" id="modal"><div class="card" id="modalc" style="text-align:center"></div></div>`;
+  const pinta = d => {
+    document.documentElement.style.setProperty('--cor', d.cfg?.cor || '#ff5a5f');
+    $('#pnome').textContent = d.cfg?.nomeFesta || '';
+    $('#pag').textContent = d.est.tocando ? d.est.tocando.cantor : 'Aguardando…';
+    $('#ptit').textContent = d.est.tocando ? d.est.tocando.titulo : '';
+    $('#pprox').innerHTML = d.est.fila.map(m => `<li>${esc(m.cantor)} — <span class="muted">${esc(m.titulo)}</span></li>`).join('');
+    if (d.sala && pinta.sala !== d.sala) { pinta.sala = d.sala; $('#pqr').innerHTML = qrImg(location.origin + location.pathname + '?sala=' + encodeURIComponent(d.sala)); }
+  };
+  const ini = ls.get('pk_festa', null); if (ini) pinta({ est: { tocando: ini.tocando, fila: ini.fila.slice(0, 8) }, cfg: cfg(), sala: ls.get('pk_sala', null) });
+  canal && (canal.onmessage = e => {
+    const d = e.data;
+    if (d.t === 'estado') pinta(d);
+    if (d.t === 'nota') { modal(`<p style="font-size:28px;margin:0">${esc(d.cantor)}</p><div class="nota">${+d.nota}</div>`); setTimeout(fechaModal, 6000); }
+    if (d.t === 'podio') { const t = d.top || []; modal(`<h2>Pódio</h2><div class="podio">${[1,0,2].filter(i => t[i]).map(i => `<div class="p${i+1}"><span class="pos">${i+1}º</span>${esc(t[i].cantor)}<span>${+t[i].media}</span></div>`).join('')}</div>`); setTimeout(fechaModal, 15000); }
+  });
+}
+
+/* ---------- Celular do convidado ---------- */
+function telaCelular(sala) {
+  const eu = ls.get('pk_eu', { nome: '', foto: '' });
+  app.innerHTML = `<main class="cel">
+    <div class="marca" style="margin-bottom:12px">${mic}<span id="cnome">Palco Karaokê</span></div>
+    <div class="status" id="cst">Conectando à festa…</div>
+    <div class="card" id="agoraCel"><span class="muted small">Cantando agora</span><div id="cag"><b>—</b></div></div>
+    <form id="fn" class="card" style="margin-top:12px">
+      <label for="nome" style="margin-top:0">Seu nome</label><input id="nome" value="${esc(eu.nome)}" placeholder="Como vão te chamar no palco" required>
+      <div id="fotoBox" hidden><label for="foto">Sua foto (opcional)</label><div class="linha"><img class="foto-prev" id="fprev" alt="" ${eu.foto ? `src="${esc(eu.foto)}"` : ''}><input id="foto" type="file" accept="image/*" style="flex:1"></div></div>
+    </form>
+    <form id="fb" class="card" style="margin-top:12px">
+      <label for="q" style="margin-top:0">Qual música?</label>
+      <div class="linha"><input id="q" placeholder="Música, cantor ou link do YouTube" style="flex:1 1 200px" required><button>Buscar</button></div>
+      <div id="res"></div>
+    </form>
+    <div class="card" style="margin-top:12px"><h3>Fila</h3><ol id="cfila" class="small"></ol></div>
+  </main>`;
+  let conn, foto = eu.foto;
+  const st = (t, ok) => { const s = $('#cst'); s.textContent = t; s.className = 'status' + (ok ? ' ok' : ''); };
+  const guarda = () => ls.set('pk_eu', { nome: $('#nome').value.trim(), foto });
+  $('#nome').addEventListener('change', guarda);
+  $('#foto').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; foto = await reduz(f, 160); $('#fprev').src = foto; guarda(); });
+  const pede = (id, titulo) => {
+    const nome = $('#nome').value.trim(); if (!nome) { $('#nome').focus(); aviso('Escreva seu nome primeiro'); return false; }
+    guarda(); if (!conn?.open) { aviso('Sem conexão com a festa'); return false; }
+    conn.send({ t: 'pedido', id, titulo, cantor: nome, foto }); return true;
+  };
+  $('#fb').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('#q').value.trim(), id = idDoLink(q);
+    if (id && q.length > 11) { if (pede(id, '')) $('#q').value = ''; return; }
+    if (!conn?.open) return aviso('Sem conexão com a festa');
+    $('#res').innerHTML = '<p class="muted">Buscando…</p>';
+    conn.send({ t: 'busca', q });
+  });
+  if (typeof Peer === 'undefined') return st('Não foi possível conectar. Verifique a internet.');
+  const p = new Peer();
+  p.on('open', () => {
+    conn = p.connect(sala, { reliable: true });
+    conn.on('open', () => st('Conectado à festa! Escolha sua música.', true));
+    conn.on('close', () => st('A festa foi desconectada. Recarregue a página.'));
+    conn.on('data', d => {
+      if (d.t === 'estado') {
+        if (d.festa) $('#cnome').textContent = d.festa;
+        if (d.foto) $('#fotoBox').hidden = false;
+        $('#cag').innerHTML = d.est.tocando ? `<b>${esc(d.est.tocando.cantor)}</b> — ${esc(d.est.tocando.titulo)}` : '<b>—</b>';
+        $('#cfila').innerHTML = d.est.fila.length ? d.est.fila.map(m => `<li>${esc(m.cantor)} — ${esc(m.titulo)}</li>`).join('') : '<li class="muted">Fila vazia. Seja o primeiro!</li>';
+      }
+      if (d.t === 'ok') aviso(`Pedido feito! Você é o ${d.posicao}º da fila.`);
+      if (d.t === 'erro') aviso(d.msg);
+      if (d.t === 'resultados') {
+        const r = $('#res');
+        if (d.semChave) { r.innerHTML = `<p class="muted small" style="margin-top:10px"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(d.q + ' karaoke')}" target="_blank" rel="noopener">Abra a busca no YouTube</a>, toque em Compartilhar › Copiar link no vídeo e cole o link aqui em cima.</p>`; return; }
+        if (d.erro) { r.innerHTML = `<p class="muted">${esc(d.erro)}</p>`; return; }
+        const it = Array.isArray(d.itens) ? d.itens : [];
+        r.innerHTML = `<div class="resultados">${it.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}</div><button type="button" data-i="${i}">Quero cantar</button></div>`).join('')}</div>`;
+        r.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = it[+b.dataset.i]; if (pede(v.id, v.titulo)) { b.disabled = true; b.textContent = 'Pedido!'; } }));
+      }
+    });
+  });
+  p.on('error', e => st(e.type === 'peer-unavailable' ? 'A festa não está aberta agora. Peça para abrirem a tela da festa.' : 'Problema de conexão: ' + e.type));
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+rota();
+}
