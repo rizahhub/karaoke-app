@@ -6,7 +6,7 @@ export const MENSAL = 79; // Microfone de Auditório, por mês
 export const EXTRA10 = 5; // +10 celulares no dueto do mês
 export const mesSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }).slice(0, 7);
 export const ORDEM = ["prata", "ouro", "diamante"];
-export const SITE = Deno.env.get("SITE_URL") ?? "https://rizahhub.github.io/karaoke-app/";
+export const SITE = Deno.env.get("SITE_URL") ?? "https://palcokaraoke.com.br/";
 
 export const cors = {
   "Access-Control-Allow-Origin": "*",
