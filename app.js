@@ -881,9 +881,9 @@ function desenhaAba() {
   } else if (abaAtual === 'ajustes') {
     const c = cfg();
     el.innerHTML = `<form id="fa">
-      <label for="ch">Chave da API do YouTube (para a busca automática)</label>
+      ${REAL ? '' : `<label for="ch">Chave da API do YouTube (para a busca automática)</label>
       <input id="ch" value="${esc(c.chave)}" placeholder="Cole a chave aqui" autocomplete="off">
-      <p class="muted small">No produto final a busca vai funcionar sozinha, sem o cliente precisar disso.</p>
+      <p class="muted small">No produto final a busca vai funcionar sozinha, sem o cliente precisar disso.</p>`}
       ${tem('marca') ? `<label for="nf">Nome da festa ou da sua marca</label><input id="nf" value="${esc(c.nomeFesta)}" placeholder="Ex.: Karaokê da Ana">
       <label for="cr">Cor principal</label><input id="cr" type="color" value="${esc(c.cor)}" style="max-width:120px;padding:4px">
       <label for="lg">Logo (imagem)</label><input id="lg" type="file" accept="image/*">` : bloqueio('marca')}
@@ -904,7 +904,7 @@ function desenhaAba() {
     }
     $('#fa').addEventListener('submit', async e => {
       e.preventDefault();
-      const n = { ...c, chave: $('#ch').value.trim() };
+      const n = { ...c, chave: $('#ch')?.value.trim() ?? c.chave };
       if (tem('marca')) { n.nomeFesta = $('#nf').value.trim(); n.cor = $('#cr').value; const f = $('#lg').files[0]; if (f) n.logo = await reduz(f, 200); }
       if (tem('limite')) n.limite = Math.max(0, Math.min(20, +$('#lm').value || 0));
       if (tem('temas')) { n.tema = $('#tema').value; n.homenageado = ($('#hom')?.value || '').trim().slice(0, 60); if ($('#set')) n.setores = $('#set').value.slice(0, 300); }
