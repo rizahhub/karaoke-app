@@ -45,6 +45,23 @@ const PACOTES = {
   auditorio: { nome: 'Microfone de Auditório', preco: 79, mensal: true, recursos: Object.keys(RECURSOS) }
 };
 const ordem = ['prata','ouro','diamante'];
+/* ---------- Teste grátis (10 minutos, sem cadastro, uma vez por navegador) ---------- */
+const TESTE_MIN = 10;
+const MUSICAS_TESTE = [
+  ['tfhwXKd1W_o','Evidências','Chitãozinho & Xororó'], ['paEuuY8hyXs','Garçom','Reginaldo Rossi'],
+  ['AbrHOFCLGwM','Fio de Cabelo','Chitãozinho & Xororó'], ['6dATAlSJiNs','Temporal de Amor','Leandro & Leonardo'],
+  ['ZN_o9FgJeZ4','Pense em Mim','Leandro & Leonardo'], ['udkVPeZhUII','Dona Maria','Thiago Brava e Jorge'],
+  ['bTQra9RZez8','Ai Se Eu Te Pego','Michel Teló'], ['5GjxD9-t_0I','Sorte Grande','Ivete Sangalo'],
+  ['_lteCLtnPdM','Festa no Apê','Latino'], ['HycjqQvu7pM','Pais e Filhos','Legião Urbana'],
+  ['oPEsF8Rj0w8','Tempo Perdido','Legião Urbana'], ['j3ddfgRtBCY','Exagerado','Cazuza'],
+  ['3Wp7NTVyyN4','Ainda Bem','Marisa Monte'], ['L2_DYOwdu8c','Andança','Beth Carvalho'],
+  ['Cm4_fJl6-14','Eu Sei Que Vou Te Amar','Tom Jobim e Vinicius'], ['HO8AZPOrJqQ','Asa Branca','Luiz Gonzaga'],
+  ['smu-0V7E7wI','Shallow','Lady Gaga e Bradley Cooper'], ['FmAm-aMMW30','Parabéns pra Você','Axé']
+].map(([id, nome, artista]) => ({ id, titulo: `${nome} - ${artista}`, canal: 'Música do teste grátis' }));
+const semAcento = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const testeInfo = () => ls.get('pk_teste', null);
+const testeResta = () => { const t = testeInfo(); return t ? Math.max(0, t.inicio + TESTE_MIN * 60000 - Date.now()) : 0; };
+const emTeste = () => !(REAL ? U?.pacote : ls.get('pk_sessao', null)) && testeResta() > 0;
 const pacoteMin = r => [...ordem, 'auditorio'].find(p => PACOTES[p].recursos.includes(r));
 
 /* ---------- Contas ----------
@@ -59,6 +76,7 @@ async function hash(s) {
 const contas = () => ls.get('pk_contas', {});
 let U = null; /* { email, pacote, id } no modo real */
 const usuario = () => {
+  if (emTeste()) return { email: 'Teste grátis', pacote: 'diamante', teste: true };
   if (REAL) return U && U.pacote ? U : null;
   const e = ls.get('pk_sessao', null); return e ? contas()[e] : null;
 };
@@ -96,6 +114,7 @@ function rota() {
   if (qs().get('sala')) return telaCelular(qs().get('sala'));
   if (qs().get('pedido')) return telaAtivar(qs().get('pedido'), qs().get('t'), qs().get('r'));
   const h = location.hash.slice(1) || 'inicio';
+  if (h === 'teste') return telaTeste();
   if (h === 'entrar') return telaEntrar();
   if (h === 'nova-senha') return telaNovaSenha();
   if (h.startsWith('comprar')) return telaComprar(h.split('-')[1] || 'ouro');
@@ -121,6 +140,7 @@ function marca() {
 }
 function topo() {
   const u = usuario();
+  if (u?.teste) return `<header class="topo">${marca()}<nav class="linha"><span class="tag cor" id="relogio">Teste grátis</span><a class="btn" href="#inicio" data-ir="pacotes">Comprar</a></nav></header>`;
   return `<header class="topo">${marca()}<nav class="linha">${u
     ? `${REAL && U?.admin ? '<a class="btn sec" href="#painel">Painel</a>' : ''}<span class="tag cor">Pacote ${PACOTES[u.pacote].nome}</span><a class="btn" href="#festa">Abrir festa</a><button class="fant" id="sair">Sair</button>`
     : `<a class="btn sec" href="#entrar">Entrar</a><a class="btn" href="#inicio" data-ir="pacotes">Comprar</a>`}</nav></header>`;
@@ -133,6 +153,7 @@ function ligaTopo() {
 /* ---------- Vitrine ---------- */
 const CONTATO = 'palcokaraokebr@gmail.com';
 const FAQ = [
+  ['Posso testar antes de comprar?', `Pode. Clique em "Testar grátis" e use a festa completa por ${TESTE_MIN} minutos, sem cadastro e sem cartão, com uma lista de músicas conhecidas. Comprando, você busca qualquer música do YouTube.`],
   ['Preciso instalar alguma coisa?', 'Não. O Palco Karaokê abre no navegador. Na TV ou no computador você entra com a sua conta; os convidados só leem o QR Code com a câmera do celular.'],
   ['As músicas estão incluídas?', 'O programa toca os vídeos de karaokê que já existem no YouTube, que tem milhares de opções em todos os estilos. O Palco Karaokê não vende nem distribui músicas.'],
   ['Precisa de internet?', 'Sim. Como as músicas vêm do YouTube, a TV ou o computador precisa estar conectado durante a festa.'],
@@ -149,38 +170,35 @@ const FAQ = [
 
 function telaInicio() {
   aplicaMarca();
-  const luzes = [0,1,2,3,4].map(i => `<g class="luz" style="animation-delay:${-i*1.3}s"><polygon points="${60+i*70},0 ${30+i*70},260 ${110+i*70},260" fill="#ffd23f" opacity=".09"/></g>`).join('');
   app.innerHTML = topo() + `
   <section class="band"><div class="wrap hero">
     <div>
       <h1>Sua festa vira um show de karaokê</h1>
-      <p class="lead">Abra no navegador da TV, do computador ou do celular. Os convidados leem o QR Code e pedem a música pelo próprio celular. Sem instalar nada.</p>
-      <div class="linha"><a class="btn" href="#inicio" data-ir="pacotes">Ver pacotes</a><a class="btn sec" href="#entrar">Já comprei</a></div>
+      <p class="lead">Abra no navegador da TV ou do computador. Os convidados leem o QR Code e pedem a música pelo próprio celular, com fila, nota e ranking. Sem instalar nada.</p>
+      <p class="preco-hero">A partir de <b>R$ ${PACOTES.prata.preco}</b>, pagamento único · garantia de 7 dias</p>
+      <div class="linha"><a class="btn" href="#teste">Testar grátis por ${TESTE_MIN} minutos</a><a class="btn sec" href="#inicio" data-ir="pacotes">Ver pacotes</a></div>
+      <p class="muted small" style="margin-top:10px">Sem cadastro e sem cartão. Melhor no computador ou na TV.</p>
     </div>
-    <div class="palco" aria-hidden="true"><svg viewBox="0 0 400 275" preserveAspectRatio="xMidYMid slice">
-      ${luzes}
-      <ellipse cx="200" cy="258" rx="190" ry="22" fill="#000" opacity=".5"/>
-      <rect x="0" y="240" width="400" height="35" fill="#2e2438"/>
-      <rect x="0" y="240" width="400" height="3" fill="#ffd23f" opacity=".5"/>
-      <rect x="90" y="60" width="220" height="130" rx="10" fill="#0d0a10" stroke="#3a2f45" stroke-width="4"/>
-      <text x="200" y="118" text-anchor="middle" font-family="Baloo 2" font-size="20" font-weight="800" fill="#fff">♪ Agora: Ana</text>
-      <text x="200" y="150" text-anchor="middle" font-family="Baloo 2" font-size="40" font-weight="800" fill="#ffd23f">97</text>
-      <rect x="196" y="190" width="8" height="50" fill="#3a2f45"/>
-      <g transform="translate(320 150)"><rect x="0" y="0" width="56" height="96" rx="10" fill="#f6f0f7"/><rect x="6" y="10" width="44" height="72" rx="4" fill="#17121c"/><rect x="14" y="22" width="28" height="28" fill="#fff"/><rect x="18" y="26" width="8" height="8" fill="#17121c"/><rect x="30" y="38" width="8" height="8" fill="#17121c"/><rect x="14" y="58" width="28" height="8" rx="4" fill="var(--cor)"/></g>
-      <g transform="translate(40 168)"><rect x="8" y="0" width="14" height="26" rx="7" fill="#f6f0f7"/><rect x="13" y="26" width="4" height="46" fill="#b9adc2"/></g>
-    </svg></div>
+    <figure class="print"><img src="img/tela-festa.jpg" width="1280" height="800" alt="Tela da festa: vídeo de karaokê tocando, QR Code para pedir música e a fila de cantores"></figure>
   </div></section>
   <section class="band" style="background:var(--bg2)"><div class="wrap">
+    <h2>Veja como fica</h2>
+    <div class="prints">
+      <figure class="print"><img src="img/nota.jpg" width="1280" height="800" alt="Nota do cantor no fim da música" loading="lazy"><figcaption>No fim de cada música, a nota aparece na TV e anima a turma.</figcaption></figure>
+      <figure class="print cel"><img src="img/celular.jpg" width="390" height="760" alt="Celular do convidado pedindo música" loading="lazy"><figcaption>O convidado lê o QR Code e escolhe a música no próprio celular.</figcaption></figure>
+    </div>
+  </div></section>
+  <section class="band"><div class="wrap">
     <h2>Como funciona</h2>
     <div class="passos">
-      <div class="card" style="background:var(--bg)"><b>1. Abra na TV</b>Entre com sua conta no navegador da TV ou do computador ligado nela.</div>
-      <div class="card" style="background:var(--bg)"><b>2. Convidados pedem</b>Cada um aponta a câmera do celular para o QR Code e escolhe a música.</div>
-      <div class="card" style="background:var(--bg)"><b>3. Soltem a voz</b>A fila anda sozinha, com nota no fim e ranking da noite.</div>
+      <div class="card" style="background:var(--bg2)"><b>1. Abra na TV</b>Entre com sua conta no navegador da TV ou do computador ligado nela.</div>
+      <div class="card" style="background:var(--bg2)"><b>2. Convidados pedem</b>Cada um aponta a câmera do celular para o QR Code e escolhe a música.</div>
+      <div class="card" style="background:var(--bg2)"><b>3. Soltem a voz</b>A fila anda sozinha, com nota no fim e ranking da noite.</div>
     </div>
   </div></section>
   <section class="band" id="pacotes"><div class="wrap">
     <h2>Pacotes</h2>
-    <p class="muted">Festas em casa: pagamento único. Bares e DJs: plano mensal. As músicas vêm do YouTube; o programa não vende músicas.</p>
+    <p class="muted">Ainda na dúvida? <a href="#teste">Teste grátis por ${TESTE_MIN} minutos</a> antes de comprar. Festas em casa: pagamento único. Bares e DJs: plano mensal. As músicas vêm do YouTube; o programa não vende músicas.</p>
     <div class="pacotes">${ordem.map((p, i) => {
       const k = PACOTES[p], ant = i ? PACOTES[ordem[i-1]].recursos : [];
       return `<div class="pacote ${p === 'ouro' ? 'destaque' : ''}">
@@ -215,8 +233,9 @@ function telaInicio() {
   <section class="band"><div class="wrap" style="text-align:center">
     <h2>Pronto para soltar a voz?</h2>
     <p class="muted">Pagamento único, acesso na hora, garantia de 7 dias.</p>
-    <a class="btn" href="#inicio" data-ir="pacotes">Escolher meu pacote</a>
+    <div class="linha" style="justify-content:center"><a class="btn" href="#inicio" data-ir="pacotes">Escolher meu pacote</a><a class="btn sec" href="#teste">Testar grátis</a></div>
   </div></section>
+  <div class="barra-cta"><a class="btn sec" href="#teste">Testar grátis</a><a class="btn" href="#inicio" data-ir="pacotes">Comprar · R$ ${PACOTES.prata.preco}</a></div>
   <footer class="rodape">${REAL
     ? `Palco Karaokê · Contato: ${esc(CONTATO)} · <a href="https://www.instagram.com/palcokaraokebr/" target="_blank" rel="noopener">Instagram @palcokaraokebr</a> · As músicas tocam pelo YouTube e pertencem aos seus donos; o Palco Karaokê não vende nem distribui músicas.${CONF.pixel ? " Este site usa o Pixel da Meta para medir os anúncios." : ""}`
     : 'Modo demonstração: pagamentos e contas são simulados e ficam só neste navegador.'}</footer>`;
@@ -541,7 +560,7 @@ function idDoLink(s) {
   return m ? m[1] : null;
 }
 /* Sugestões enquanto digita: lista embaixo do campo; escolher uma já busca. */
-const sugerirYT = q => REAL ? chama('sugerir', { q }).then(r => r?.itens || []).catch(() => []) : Promise.resolve([]);
+const sugerirYT = q => usuario()?.teste ? Promise.resolve(MUSICAS_TESTE.map(m => m.titulo).filter(t => semAcento(t).includes(semAcento(q))).slice(0, 8)) : REAL ? chama('sugerir', { q }).then(r => r?.itens || []).catch(() => []) : Promise.resolve([]);
 function ligaSugestoes(input, fonte, aoEscolher) {
   const w = document.createElement('div'); w.className = 'sugwrap'; w.style.flex = input.style.flex || '1 1 auto';
   input.style.flex = ''; input.parentNode.insertBefore(w, input); w.appendChild(input);
@@ -567,6 +586,11 @@ function ligaSugestoes(input, fonte, aoEscolher) {
   input.form?.addEventListener('submit', () => { clearTimeout(t); ultima = ''; fecha(); });
 }
 async function buscarYT(q) {
+  if (usuario()?.teste) {
+    const termos = semAcento(q).split(/\s+/).filter(Boolean);
+    const achou = MUSICAS_TESTE.filter(m => termos.some(t => semAcento(m.titulo).includes(t)));
+    return { itens: achou.length ? achou : MUSICAS_TESTE, aviso: achou.length ? '' : 'No teste grátis dá para cantar estas músicas. Comprando, você busca qualquer música do YouTube.' };
+  }
   if (REAL) return chama('buscar', { q });
   const chave = cfg().chave;
   if (!chave) return { semChave: true };
@@ -611,6 +635,7 @@ function salaId() {
 const linkCelular = () => location.origin + location.pathname + '?sala=' + encodeURIComponent(salaId());
 
 function adicionaPedido(p) {
+  if (!usuario()) return { erro: 'O teste grátis desta festa acabou.' };
   const c = cfg();
   if (tem('limite') && c.limite > 0 && p.cantor) {
     const n = F.fila.filter(m => m.cantor.toLowerCase() === p.cantor.toLowerCase()).length;
@@ -692,6 +717,7 @@ function telaFesta() {
   $('#cheia').addEventListener('click', () => { const t = $('.tela'); (t.requestFullscreen || t.webkitRequestFullscreen)?.call(t)?.catch?.(() => {}); });
   $('#abrePub')?.addEventListener('click', () => { const w = window.open(location.pathname + '#publico', 'publico'); if (!w) aviso('Libere janelas pop-up para abrir a 2ª tela.'); setTimeout(transmite, 1500); });
   desenhaConvite(); desenhaFila(); desenhaAba(); abreSala(); assumeTela();
+  if (u.teste) relogioTeste();
   if (tem('duetoLivre')) carregaCota();
   carregaYT().then(() => {
     player = new YT.Player('player', { width: '100%', height: '100%', playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
@@ -699,6 +725,35 @@ function telaFesta() {
                 onError: () => { aviso('Esse vídeo não pode tocar fora do YouTube. Pulando…'); setTimeout(proxima, 1500); },
                 onReady: () => { if (F.tocando) toca(F.tocando); else if (F.fila.length) proxima(); } } });
   });
+}
+function mostraListaTeste() {
+  const res = $('#res'); if (!res) return;
+  res.innerHTML = `<p class="small" style="margin-top:12px"><b>Escolha uma música para começar.</b> <span class="muted">No teste grátis você canta estas ${MUSICAS_TESTE.length}. Comprando, busca qualquer música do YouTube.</span></p><div class="resultados">${MUSICAS_TESTE.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}</div><button data-t="${i}">Pôr na fila</button></div>`).join('')}</div>`;
+  res.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => { const v = MUSICAS_TESTE[+b.dataset.t]; adicionaPedido({ id: v.id, titulo: v.titulo, cantor: $('#cantor')?.value.trim() || 'Convidado', setor: $('#setorTv')?.value }); aviso('Adicionada à fila'); b.disabled = true; b.textContent = 'Na fila'; }));
+}
+let relogio = null;
+function relogioTeste() {
+  clearInterval(relogio);
+  const passo = () => {
+    const ms = testeResta(), el = $('#relogio');
+    if (location.hash !== '#festa') return clearInterval(relogio);
+    if (ms <= 0) { clearInterval(relogio); player?.pauseVideo?.(); return fimDoTeste(); }
+    if (el) el.textContent = `Teste grátis: ${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+  };
+  passo(); relogio = setInterval(passo, 1000);
+}
+function fimDoTeste() {
+  modal(`<h2>Seu teste grátis acabou</h2><p>Gostou? Escolha um pacote e continue a festa agora mesmo, com qualquer música do YouTube. Pagamento único a partir de R$ ${PACOTES.prata.preco}, acesso na hora e garantia de 7 dias.</p><div class="linha"><a class="btn" href="#inicio" data-ir="pacotes" id="verPac">Ver pacotes</a></div>`,
+    m => $('#verPac', m).addEventListener('click', e => { e.preventDefault(); fechaModal(); location.hash = '#inicio'; setTimeout(() => $('#pacotes')?.scrollIntoView(), 80); }));
+}
+function telaTeste() {
+  if (usuario() && !usuario().teste) return (location.hash = '#festa');
+  if (!testeInfo()) { ls.set('pk_teste', { inicio: Date.now() }); F = festaVazia(); salva(); pixel('StartTrial', { value: 0, currency: 'BRL' }); }
+  if (testeResta() <= 0) {
+    app.innerHTML = topo() + `<section class="band"><div class="form card" style="text-align:center"><h2>Seu teste grátis já foi usado</h2><p>Escolha um pacote para continuar. Pagamento único a partir de R$ ${PACOTES.prata.preco}, acesso na hora e garantia de 7 dias.</p><a class="btn" href="#inicio" data-ir="pacotes">Ver pacotes</a></div></section>`;
+    return ligaTopo();
+  }
+  abaAtual = 'buscar'; location.hash = '#festa';
 }
 function bloqueio(r) {
   const p = pacoteMin(r);
@@ -768,6 +823,7 @@ function notaDoMic(forcar) {
 }
 
 function toca(m) {
+  if (!usuario()) { player?.pauseVideo?.(); return fimDoTeste(); }
   F.tocando = m; salva(); desenhaFila();
   $('#vazio').style.display = 'none';
   const ov = $('#ov');
@@ -862,6 +918,7 @@ function desenhaAba() {
     el.innerHTML = `<form id="fb" class="linha"><input id="q" placeholder="Nome da música ou cantor, ou cole um link do YouTube" style="flex:1 1 260px"><input id="cantor" placeholder="Quem vai cantar" style="flex:0 1 200px">${setoresFirma().length ? `<select id="setorTv" style="flex:0 1 160px" aria-label="Setor">${setoresFirma().map(x => `<option>${esc(x)}</option>`).join('')}</select>` : ''}<button>Buscar</button></form>
       ${temaAtual() === 'aniversario' ? '<p style="margin-top:12px"><button class="sec" id="parabens" type="button">Cantar parabéns agora</button></p>' : ''}<div id="res"></div>`;
     ligaSugestoes($('#q'), sugerirYT, () => $('#fb').requestSubmit());
+    if (usuario()?.teste) setTimeout(mostraListaTeste, 0);
     $('#parabens')?.addEventListener('click', async e => {
       e.target.disabled = true;
       const r = await buscarYT('parabéns pra você');
@@ -879,7 +936,7 @@ function desenhaAba() {
       const r = await buscarYT(q);
       if (r.semChave) { res.innerHTML = `<p class="muted" style="margin-top:12px">A busca automática precisa da chave do YouTube (aba Ajustes). Enquanto isso: <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(q + ' karaoke')}" target="_blank" rel="noopener">abra a busca no YouTube</a>, copie o link do vídeo e cole aqui.</p>`; return; }
       if (r.erro) { res.innerHTML = `<p class="muted">${esc(r.erro)}</p>`; return; }
-      res.innerHTML = `<div class="resultados">${r.itens.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}<br><span class="muted small">${esc(v.canal)}</span></div><button data-i="${i}">Pôr na fila</button></div>`).join('')}</div>`;
+      res.innerHTML = (r.aviso ? `<p class="muted small" style="margin-top:12px">${esc(r.aviso)}</p>` : '') + `<div class="resultados">${r.itens.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}<br><span class="muted small">${esc(v.canal)}</span></div><button data-i="${i}">Pôr na fila</button></div>`).join('')}</div>`;
       res.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = r.itens[+b.dataset.i]; adicionaPedido({ id: v.id, titulo: v.titulo, cantor, setor: $('#setorTv')?.value }); aviso('Adicionada à fila'); b.disabled = true; b.textContent = 'Na fila'; }));
     });
   } else if (abaAtual === 'ranking') {
@@ -1142,7 +1199,7 @@ function telaCelular(sala) {
         if (d.semChave) { r.innerHTML = `<p class="muted small" style="margin-top:10px"><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(d.q + ' karaoke')}" target="_blank" rel="noopener">Abra a busca no YouTube</a>, toque em Compartilhar › Copiar link no vídeo e cole o link aqui em cima.</p>`; return; }
         if (d.erro) { r.innerHTML = `<p class="muted">${esc(d.erro)}</p>`; return; }
         const it = Array.isArray(d.itens) ? d.itens : [];
-        r.innerHTML = `<div class="resultados">${it.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}</div><button type="button" data-i="${i}">Quero cantar</button></div>`).join('')}</div>`;
+        r.innerHTML = (d.aviso ? `<p class="muted small" style="margin-top:10px">${esc(d.aviso)}</p>` : '') + `<div class="resultados">${it.map((v, i) => `<div class="res"><img src="${thumb(v.id)}" alt=""><div class="t">${esc(v.titulo)}</div><button type="button" data-i="${i}">Quero cantar</button></div>`).join('')}</div>`;
         r.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const v = it[+b.dataset.i]; if (pede(v.id, v.titulo)) { b.disabled = true; b.textContent = 'Pedido!'; } }));
       }
     });
