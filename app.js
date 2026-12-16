@@ -179,13 +179,18 @@ function telaInicio() {
       <div class="linha"><a class="btn" href="#teste">Testar grátis por ${TESTE_MIN} minutos</a><a class="btn sec" href="#inicio" data-ir="pacotes">Ver pacotes</a></div>
       <p class="muted small" style="margin-top:10px">Sem cadastro e sem cartão. Melhor no computador ou na TV.</p>
     </div>
-    <figure class="print"><img src="img/tela-festa.jpg" width="1280" height="800" alt="Tela da festa: vídeo de karaokê tocando, QR Code para pedir música e a fila de cantores"></figure>
+    <figure class="print"><img src="img/tela-festa.jpg" width="1482" height="678" alt="Tela da festa na TV: nota da cantora, QR Code para pedir música e a fila de cantores"></figure>
   </div></section>
   <section class="band" style="background:var(--bg2)"><div class="wrap">
     <h2>Veja como fica</h2>
     <div class="prints">
-      <figure class="print"><img src="img/nota.jpg" width="1280" height="800" alt="Nota do cantor no fim da música" loading="lazy"><figcaption>No fim de cada música, a nota aparece na TV e anima a turma.</figcaption></figure>
-      <figure class="print cel"><img src="img/celular.jpg" width="390" height="760" alt="Celular do convidado pedindo música" loading="lazy"><figcaption>O convidado lê o QR Code e escolhe a música no próprio celular.</figcaption></figure>
+      <figure class="print cel"><img src="img/celular.jpg" width="558" height="678" alt="Celular do convidado: nome, busca da música e botão Quero cantar" loading="lazy"><figcaption>O convidado lê o QR Code, digita o nome e escolhe a música no próprio celular.</figcaption></figure>
+      <div class="passos-lista">
+        <p><b>Na TV</b> aparece o QR Code, a fila de quem vai cantar e o vídeo de karaokê com a letra.</p>
+        <p><b>No fim de cada música</b> sai a nota do cantor, em letras grandes, e o ranking da noite vai se formando.</p>
+        <p><b>Ninguém precisa baixar nada.</b> Funciona no navegador da TV, do computador e do celular.</p>
+        <p><a class="btn" href="#teste">Testar grátis agora</a></p>
+      </div>
     </div>
   </div></section>
   <section class="band"><div class="wrap">
@@ -660,7 +665,7 @@ function abreSala(tentativa = 0) {
   peer.on('disconnected', () => { try { peer.reconnect(); } catch {} });
   peer.on('connection', c => {
     conexoes.push(c);
-    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto'), duetoLivre: tem('duetoLivre'), setores: setoresFirma() }));
+    c.on('open', () => c.send({ t: 'estado', est: resumoEstado(), festa: cfg().nomeFesta, foto: tem('foto'), dueto: tem('dueto') && !usuario()?.teste, duetoLivre: tem('duetoLivre'), setores: setoresFirma() }));
     c.on('close', () => { conexoes = conexoes.filter(x => x !== c); });
     c.on('data', async d => {
       if (!d || typeof d !== 'object') return;
