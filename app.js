@@ -39,12 +39,17 @@ const TEMAS = {
 const temaAtual = () => { const c = cfg(); return tem('temas') && TEMAS[c.tema] && c.tema !== 'padrao' ? c.tema : null; };
 const setoresFirma = () => temaAtual() === 'firma' ? String(cfg().setores || '').split(',').map(x => x.trim()).filter(Boolean).slice(0, 20) : [];
 const PACOTES = {
-  prata:    { nome: 'Microfone Desodorante', preco: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
+  prata:    { nome: 'Microfone Desodorante', preco: 37, cheio: 37, recursos: ['busca','fila','qr','nota','publico','marca','foto'] },
   ouro:     { nome: 'Microfone de Fio', preco: 57, recursos: ['busca','fila','qr','nota','publico','marca','foto','ranking','limite'] },
   diamante: { nome: 'Microfone sem Fio', preco: 77, recursos: Object.keys(RECURSOS).filter(r => r !== 'duetoLivre') },
   auditorio: { nome: 'Microfone de Auditório', preco: 79, mensal: true, recursos: Object.keys(RECURSOS) }
 };
 const ordem = ['prata','ouro','diamante'];
+/* Promoção de fim de ano: Desodorante de R$ 37 por R$ 23 até 31/12/2026 (horário de Brasília). Volta sozinha ao preço cheio. */
+const PROMO = Date.now() < Date.parse('2027-01-01T03:00:00Z');
+if (PROMO) PACOTES.prata.preco = 23;
+const precoCheio = p => PACOTES[p].cheio || PACOTES[p].preco;
+const precoHTML = p => PACOTES[p].preco < precoCheio(p) ? `<s class="de">R$ ${precoCheio(p)}</s> R$ ${PACOTES[p].preco}` : `R$ ${PACOTES[p].preco}`;
 /* ---------- Teste grátis (10 minutos, sem cadastro, uma vez por navegador) ---------- */
 const TESTE_MIN = 10;
 const MUSICAS_TESTE = [
@@ -175,6 +180,7 @@ function telaInicio() {
     <div>
       <h1>Sua festa vira um show de karaokê</h1>
       <p class="lead">Abra no navegador da TV ou do computador. Os convidados leem o QR Code e pedem a música pelo próprio celular, com fila, nota e ranking. Sem instalar nada.</p>
+      ${PROMO ? `<p class="promo">Promoção de fim de ano: <b>de R$ ${precoCheio('prata')} por R$ ${PACOTES.prata.preco}</b> até 31/12</p>` : ''}
       <p class="preco-hero">A partir de <b>R$ ${PACOTES.prata.preco}</b>, pagamento único · garantia de 7 dias</p>
       <div class="linha"><a class="btn" href="#teste">Testar grátis por ${TESTE_MIN} minutos</a><a class="btn sec" href="#inicio" data-ir="pacotes">Ver pacotes</a></div>
       <p class="muted small" style="margin-top:10px">Sem cadastro e sem cartão. Melhor no computador ou na TV.</p>
@@ -208,7 +214,8 @@ function telaInicio() {
       const k = PACOTES[p], ant = i ? PACOTES[ordem[i-1]].recursos : [];
       return `<div class="pacote ${p === 'ouro' ? 'destaque' : ''}">
         ${p === 'ouro' ? '<span class="tag cor" style="align-self:flex-start">Mais vendido</span>' : ''}
-        <h3>${k.nome}</h3><div class="preco">R$ ${k.preco}</div>
+        ${p === 'prata' && PROMO ? '<span class="tag promo-tag" style="align-self:flex-start">Promoção de fim de ano até 31/12</span>' : ''}
+        <h3>${k.nome}</h3><div class="preco">${precoHTML(p)}</div>
         <ul>${i ? `<li>Tudo do ${PACOTES[ordem[i-1]].nome}</li>` : ''}${k.recursos.filter(r => !ant.includes(r)).map(r => `<li class="${i ? 'novo' : ''}">${RECURSOS[r]}</li>`).join('')}</ul>
         <a class="btn ${p === 'ouro' ? '' : 'sec'}" href="#comprar-${p}">Comprar ${k.nome}</a></div>`;
     }).join('')}</div>
@@ -278,12 +285,12 @@ function telaComprar(p) {
   if (!REAL) return telaComprarDemo(p);
   if (!PACOTES[p]) p = 'ouro';
   const k = PACOTES[p], u = U, atual = k.mensal ? null : u?.base;
-  const dif = atual ? k.preco - PACOTES[atual].preco : k.preco;
+  const dif = atual ? k.preco - precoCheio(atual) : k.preco;
   if (k.mensal) return telaAssinar(k);
   app.innerHTML = topo() + `<section class="band"><div class="form card">
     <h2>Pacote ${k.nome}</h2>
     ${u?.pacote === 'auditorio' && !atual ? `<p>Sua assinatura do ${PACOTES.auditorio.nome} já inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : atual && dif <= 0 ? `<p>Você já tem o pacote ${PACOTES[atual].nome}, que inclui tudo isso.</p><a class="btn" href="#festa">Abrir festa</a>` : `
-    <p class="preco" style="font-family:'Baloo 2';font-size:40px;font-weight:800;margin:0">R$ ${dif}</p>
+    <p class="preco" style="font-family:'Baloo 2';font-size:40px;font-weight:800;margin:0">${atual ? 'R$ ' + dif : precoHTML(p)}</p>${!atual && p === 'prata' && PROMO ? '<p class="promo" style="margin:6px 0 0">Promoção de fim de ano até 31/12</p>' : ''}
     <p class="muted">${atual ? `Upgrade do ${PACOTES[atual].nome}: você paga só a diferença.` : 'Pagamento único. Pix ou cartão pelo Mercado Pago.'}</p>
     <form id="f">
       ${u ? `<p>Conta: <b>${esc(u.email)}</b></p>` : `<label for="em">Seu e-mail (vai ser o seu login)</label><input id="em" type="email" required autocomplete="email">`}

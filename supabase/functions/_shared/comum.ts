@@ -1,6 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
 
-export const PRECOS: Record<string, number> = { prata: 37, ouro: 57, diamante: 77 };
+export const PRECOS_CHEIOS: Record<string, number> = { prata: 37, ouro: 57, diamante: 77 };
+// Promoção de fim de ano: Microfone Desodorante por R$ 23 até 31/12/2026 (horário de Brasília). Depois volta sozinho ao preço cheio.
+export const PROMO_FIM = Date.parse("2027-01-01T03:00:00Z");
+export const PRECOS: Record<string, number> = Date.now() < PROMO_FIM ? { ...PRECOS_CHEIOS, prata: 23 } : PRECOS_CHEIOS;
 export const NOMES: Record<string, string> = { prata: "Microfone Desodorante", ouro: "Microfone de Fio", diamante: "Microfone sem Fio", auditorio: "Microfone de Auditório" };
 export const MENSAL = 79; // Microfone de Auditório, por mês
 export const EXTRA10 = 5; // +10 celulares no dueto do mês

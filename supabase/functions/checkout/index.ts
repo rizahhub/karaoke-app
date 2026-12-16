@@ -1,5 +1,5 @@
 // Cria o pedido e a página de pagamento do Mercado Pago (Pix e cartão).
-import { admin, cors, EXTRA10, json, MENSAL, PRECOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
+import { admin, cors, EXTRA10, json, MENSAL, PRECOS, PRECOS_CHEIOS, NOMES, ORDEM, SITE, usuarioDo } from "../_shared/comum.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
     const { data: lic } = await db.from("licencas").select("pacote").eq("user_id", user.id).maybeSingle();
     if (lic?.pacote) {
       if (ORDEM.indexOf(lic.pacote) >= ORDEM.indexOf(pacote)) return json({ erro: "Você já tem esse pacote ou um melhor." }, 400);
-      valor = PRECOS[pacote] - PRECOS[lic.pacote]; // upgrade paga só a diferença
+      valor = PRECOS[pacote] - PRECOS_CHEIOS[lic.pacote]; // upgrade paga só a diferença (pelo preço cheio)
     }
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) return json({ erro: "E-mail inválido" }, 400);
